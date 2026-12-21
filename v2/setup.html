@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>METARMap · Setup</title>
+<style>
+:root{color-scheme:dark;--bg:#101820;--panel:#17242e;--line:#34434f;--muted:#a9bcc8;--accent:#9de0c8}
+*{box-sizing:border-box}body{background:var(--bg);color:#edf4f7;font:15px/1.5 system-ui,sans-serif;margin:0}
+main{max-width:1000px;margin:0 auto;padding:30px 22px 60px}header{display:flex;align-items:center;gap:16px;margin-bottom:24px}
+.mark{width:45px;height:45px;border-radius:12px;background:var(--accent);color:#102c29;font-size:25px;display:grid;place-items:center}
+h1{font-size:24px;margin:0}h2{font-size:27px;margin:0 0 8px}h3{font-size:17px;margin:18px 0 8px}
+p{color:var(--muted);margin:0 0 15px}.layout{display:grid;grid-template-columns:210px 1fr;gap:24px}
+nav{display:flex;flex-direction:column;gap:7px}nav button{text-align:left;background:transparent;border:0;color:var(--muted);padding:11px;border-radius:7px}
+nav button.current{background:#223b40;color:var(--accent);font-weight:700}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}label{display:block;font-weight:600;margin:0 0 6px}
+label small,small{display:block;color:var(--muted);font-size:12px;font-weight:400}input,select,textarea,button{font:inherit}
+input:not([type=checkbox]),select,textarea{width:100%;background:#101a23;border:1px solid #4b606d;border-radius:7px;color:#edf4f7;padding:9px}
+input[type=checkbox]{accent-color:var(--accent)}textarea{min-height:170px;font:13px/1.5 ui-monospace,monospace;resize:vertical}
+button{cursor:pointer;background:#294451;border:1px solid #52717d;border-radius:7px;color:white;padding:9px 14px}button.primary{background:var(--accent);border-color:var(--accent);color:#15332d;font-weight:700}button:disabled{opacity:.5;cursor:not-allowed}
+.actions{display:flex;gap:10px;justify-content:space-between;border-top:1px solid var(--line);padding-top:18px;margin-top:22px}
+.legend-row{display:grid;grid-template-columns:25px minmax(105px,1fr) 90px 83px;gap:7px;align-items:center;margin:6px 0}.legend-row button{padding:4px 10px}
+.positions{display:grid;grid-template-columns:repeat(auto-fill,minmax(15px,1fr));gap:4px;margin:12px 0}.pixel{height:15px;border-radius:3px;background:#4a5961}.pixel.airport{background:#57a4c1}.pixel.legend{background:#e1b66e}.pixel.overlap{background:#e9696a}
+.stats{display:flex;flex-wrap:wrap;gap:20px}.stats strong{display:block;font-size:23px}.stats small{white-space:nowrap}
+#message{margin-top:14px;padding:12px;border-radius:7px;background:#213f35;color:#bbf2d9;overflow-wrap:anywhere}#message.error{background:#472a2c;color:#ffb9b9}#message:empty{display:none}
+.notice{padding:10px 12px;background:#253b46;border-radius:8px;color:#c9e1ee;margin:10px 0}.hidden,[hidden]{display:none!important}.switches label{display:flex;gap:9px;align-items:center}.split{display:flex;gap:12px;align-items:center}.split>*{flex:1}
+@media(max-width:650px){.layout{grid-template-columns:1fr}nav{flex-direction:row;overflow:auto}nav button{white-space:nowrap}.panel{padding:16px}.fields{grid-template-columns:1fr}}
+</style>
+</head>
+<body><main>
+<header><div class="mark" aria-hidden="true">✦</div><div><h1>METARMap</h1><small>Local setup · Development preview</small></div></header>
+<div class="layout"><nav id="nav" aria-label="Setup steps"></nav><article class="panel">
+<section data-step="0">
+<h2>LED hardware</h2><p>Count every physical pixel, including airports, the legend and unused positions.</p>
+<div class="fields">
+<label>Total LED count<input id="count" type="number" min="1" max="2000" required></label>
+<label>GPIO (BCM)<select id="gpio"><option>18</option><option>12</option></select></label>
+<label>Pixel color order<select id="order"><option>RGB</option><option>RBG</option><option>GRB</option><option>GBR</option><option>BRG</option><option>BGR</option></select></label>
+<label>Signal frequency<select id="frequency"><option value="800000">800 kHz — normal</option><option value="400000">400 kHz</option></select></label>
+</div><div class="notice">WS2811 / WS2812 RGB output. GPIO18 uses hardware PWM on the Pi 3B; audio must be disabled. RGB order can be checked using the CLI color test.</div>
+</section>
+<section data-step="1" hidden>
+<h2>Where is the legend located?</h2><p>Reserve positions before assigning airports. Positions start at LED 1.</p>
+<label>Legend location<select id="legendLocation"><option value="beginning">Beginning</option><option value="end">End</option><option value="custom">Custom</option><option value="none">None</option></select></label>
+<div id="legendControls"><h3>Legend indicators</h3><small>Check the indicators you need and use the arrows to change their order. For custom placement, enter the exact LED number.</small><div id="legendRows"></div></div>
+<div id="allocation"></div>
+</section>
+<section data-step="2" hidden>
+<h2>External display</h2><p>Choose a screen or operate the map with no external display.</p>
+<label>Display model<select id="displayType"></select></label><div id="displayInfo" class="notice"></div>
+<div class="fields" id="displayControls">
+<label>Rotation<select id="rotation"><option>0</option><option>90</option><option>180</option><option>270</option></select></label>
+<label>Seconds per screen<input id="interval" type="number" min="5" max="120"></label>
+<label>Content<select id="mode"><option value="decoded">Decoded weather</option><option value="raw">Raw METAR</option><option value="both">Alternate raw and decoded</option></select></label>
+<label id="i2cRow">I2C address<select id="address"><option>0x3c</option><option>0x3d</option></select></label>
+<label class="spiRow">SPI chip select<select id="cs"><option>0</option><option>1</option></select></label>
+<label class="spiRow">D/C (BCM GPIO)<input id="dc" type="number" min="4" max="27"></label>
+<label class="spiRow">Reset (BCM GPIO)<input id="reset" type="number" min="4" max="27"></label>
+<label>Display airport subset <small>Blank rotates through every mapped station.</small><input id="displayAirports" placeholder="KCAD, KHTL, KIKW"></label>
+</div>
+</section>
+<section data-step="3" hidden>
+<h2>Airport assignments</h2><p>Assign a specific LED number to each airport. Reserved legend positions cannot overlap airports.</p>
+<label>LED position and airport ID, one per line<textarea id="assignments" spellcheck="false" placeholder="1, KCAD&#10;2, KHTL&#10;3, KIKW"></textarea></label>
+<details><summary>Import original airports file</summary><p>One station identifier or NULL per line. Import replaces the existing assignments, skipping legend positions while preserving NULL gaps.</p><input type="file" id="airportFile" accept=".txt,.csv,text/plain"><textarea id="importText" placeholder="KCAD&#10;NULL&#10;KHTL"></textarea><button id="importButton" type="button">Replace assignments from list</button></details>
+<div id="airportAllocation"></div>
+</section>
+<section data-step="4" hidden>
+<h2>Weather and power</h2><p>Set brightness and estimated LED current independently of the Pi and screen. Reserve capacity for the rest of the hardware.</p>
+<div class="fields">
+<label>Daytime brightness (%)<input id="day" type="number" min="0" max="100"></label>
+<label>Night brightness (%)<input id="night" type="number" min="0" max="100"></label>
+<label>Day starts<input id="dayStart" type="time"></label>
+<label>Night starts<input id="nightStart" type="time"></label>
+<label>Time zone<input id="timezone"></label>
+<label>LED budget (A)<input id="budget" type="number" min="0.1" max="100" step="0.1"></label>
+<label>Maximum RGB current (mA/pixel)<input id="maxma" type="number" min="1" max="100" step="0.1"></label>
+<label>Idle current allowance (mA/pixel)<input id="idlema" type="number" min="0" max="10" step="0.1"></label>
+<label>Refresh (seconds)<input id="refresh" type="number" min="60" max="3600"></label>
+<label>Stale after (minutes)<input id="stale" type="number" min="1" max="1440"></label>
+<label>Expire after (minutes)<input id="expire" type="number" min="2" max="2880"></label>
+<label>Wind threshold (knots)<input id="wind" type="number" min="1" max="200"></label>
+<label>High wind threshold (knots)<input id="highwind" type="number" min="1" max="200"></label>
+<label>Wind effect<select id="effect"><option>fade</option><option>blink</option></select></label>
+<label>Animation phase (seconds)<input id="phaseSeconds" type="number" min="0.5" max="10" step="0.5"></label>
+</div><div class="switches"><label><input id="windEnabled" type="checkbox">Wind alerts</label><label><input id="thunderEnabled" type="checkbox">Reported thunder/lightning alerts</label><label><input id="gustAlways" type="checkbox">Animate any reported gust</label></div>
+<div class="notice" id="powerPreview"></div>
+</section>
+<section data-step="5" hidden>
+<h2>Review and save</h2><p>Validate the assignments on the server before writing the configuration. Restart the LED service to apply saved settings.</p>
+<div id="review"></div><button id="validateButton">Validate configuration</button>
+</section>
+<div id="message" role="status" aria-live="polite"></div>
+<div class="actions"><button id="back">Back</button><button class="primary" id="next" disabled>Next</button></div>
+</article></div></main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), steps=["LED hardware","Legend","Display","Airports","Weather & power","Review"];
+let config,token,profiles,legendItems,step=0,legendOrder=[],customPositions={};
+const labels={VFR:"VFR",MVFR:"MVFR",IFR:"IFR",LIFR:"LIFR",THUNDER:"Thunder/lightning",WIND:"Wind",HIGH_WIND:"High winds",STALE:"Stale data",UNKNOWN:"Unavailable"};
+const val=id=>$(id).value, num=id=>Number(val(id)), checked=id=>$(id).checked;
+function status(text="",bad=false){$("message").textContent=text;$("message").className=bad?"error":""}
+function set(id,v){$(id).value=v}
+function check(id,v){$(id).checked=v}
+function mapping(){const out={};for(const line of val("assignments").split(/\r?\n/)){if(!line.trim())continue;const m=line.trim().match(/^([1-9]\d*)\s*[,\s]\s*([A-Za-z0-9]{3,4})$/);if(!m)throw Error("Invalid assignment: "+line);if(Object.hasOwn(out,m[1]))throw Error("Duplicate LED "+m[1]);out[m[1]]=m[2].toUpperCase()}return out}
+function writeMapping(m){set("assignments",Object.keys(m).sort((a,b)=>+a-+b).map(k=>k+", "+m[k]).join("\n"))}
+function collect(){
+  const c=JSON.parse(JSON.stringify(config));
+  Object.assign(c.hardware,{led_count:num("count"),gpio:num("gpio"),order:val("order"),frequency_hz:num("frequency"),led_budget_amps:num("budget"),max_pixel_ma:num("maxma"),idle_pixel_ma:num("idlema")});
+  c.legend={location:val("legendLocation"),items:[...legendOrder],positions:Object.fromEntries(legendOrder.map(i=>[i,Number(customPositions[i]||0)]))};
+  c.airports=mapping();
+  Object.assign(c.display,{type:val("displayType"),rotation:num("rotation"),interval:num("interval"),mode:val("mode"),i2c_address:val("address"),spi_cs:num("cs"),dc:num("dc"),reset:num("reset"),airports:val("displayAirports").toUpperCase().split(/[,\s]+/).filter(Boolean)});
+  Object.assign(c.brightness,{day:num("day")/100,night:num("night")/100,day_start:val("dayStart"),night_start:val("nightStart"),timezone:val("timezone")});
+  Object.assign(c.weather,{refresh_seconds:num("refresh"),stale_minutes:num("stale"),expire_minutes:num("expire"),wind_knots:num("wind"),high_wind_knots:num("highwind"),wind_effect:val("effect"),phase_seconds:num("phaseSeconds"),wind_animation:checked("windEnabled"),thunder_animation:checked("thunderEnabled"),gust_always:checked("gustAlways")});
+  return c;
+}
+function reserved(){
+  const n=num("count"),loc=val("legendLocation");
+  if(loc==="none")return [];
+  return legendOrder.map((item,i)=>loc==="beginning"?i+1:loc==="end"?n-legendOrder.length+i+1:Number(customPositions[item]||0));
+}
+function drawLegend(){
+  const loc=val("legendLocation");$("legendControls").hidden=loc==="none";
+  const container=$("legendRows");container.replaceChildren();
+  const order=[...legendOrder,...legendItems.filter(i=>!legendOrder.includes(i))];
+  order.forEach(item=>{
+    const row=document.createElement("div");row.className="legend-row";
+    const toggle=document.createElement("input");toggle.type="checkbox";toggle.checked=legendOrder.includes(item);toggle.setAttribute("aria-label",labels[item]);
+    toggle.onchange=()=>{legendOrder=toggle.checked?[...legendOrder,item]:legendOrder.filter(x=>x!==item);drawLegend()};
+    const label=document.createElement("span");label.textContent=labels[item];
+    const index=legendOrder.indexOf(item);const pos=document.createElement("input");pos.type="number";pos.min="1";pos.max=val("count");pos.placeholder="LED #";
+    pos.value=loc==="custom"?(customPositions[item]||""):(index>=0?(reserved()[index]||""):"");
+    pos.disabled=loc!=="custom"||index<0;pos.setAttribute("aria-label",labels[item]+" LED position");
+    pos.oninput=()=>{customPositions[item]=Number(pos.value);preview()};
+    const reorder=document.createElement("span");for(const [delta,symbol] of [[-1,"↑"],[1,"↓"]]){const button=document.createElement("button");button.textContent=symbol;button.setAttribute("aria-label","Move "+labels[item]+(delta<0?" up":" down"));button.disabled=index<0||index+delta<0||index+delta>=legendOrder.length;button.onclick=()=>{[legendOrder[index],legendOrder[index+delta]]=[legendOrder[index+delta],legendOrder[index]];drawLegend()};reorder.append(button)}
+    row.append(toggle,label,pos,reorder);container.append(row);
+  });
+  preview();
+}
+function preview(){
+  let assigned={};try{assigned=mapping()}catch{}
+  const n=num("count"),r=reserved(),rset=new Set(r),aset=new Set(Object.keys(assigned).map(Number));
+  const valid=Number.isInteger(n)&&n>0&&n<=2000&&r.every(p=>Number.isInteger(p)&&p>=1&&p<=n)&&rset.size===r.length;
+  const collisions=[...aset].filter(p=>rset.has(p)||p<1||p>n);
+  for(const id of ["allocation","airportAllocation","review"]){
+    const target=$(id);target.replaceChildren();
+    const stats=document.createElement("div");stats.className="stats";
+    for(const [label,v] of [["Total LEDs",n],["Legend",r.length],["Mapped airports",aset.size],["Unassigned",Math.max(0,n-rset.size-aset.size)]]){
+      const div=document.createElement("div"),strong=document.createElement("strong"),small=document.createElement("small");strong.textContent=v;small.textContent=label;div.append(strong,small);stats.append(div)
+    }
+    target.append(stats);
+    if(valid&&n<=2000){const grid=document.createElement("div");grid.className="positions";for(let i=1;i<=n;i++){const dot=document.createElement("span");dot.className="pixel"+(rset.has(i)&&aset.has(i)?" overlap":rset.has(i)?" legend":aset.has(i)?" airport":"");dot.title="LED "+i+(assigned[i]?" · "+assigned[i]:"");grid.append(dot)}target.append(grid)}
+    const hint=document.createElement("small");hint.textContent=!valid?"Legend positions are invalid or duplicated.":collisions.length?"Conflicting or out-of-range airport LEDs: "+collisions.join(", "):"Gold: legend · Blue: airport · Gray: unassigned";target.append(hint)
+  }
+  const max=n*(num("maxma")*num("day")/100+num("idlema"))/1000;
+  $("powerPreview").textContent="Estimated full-white daytime load: "+max.toFixed(2)+" A. LED budget: "+num("budget").toFixed(2)+" A. "+(max>num("budget")?"Output will be scaled down to stay within the estimated budget.":"Within the estimated LED budget.")+" Software limiting is not a fuse.";
+}
+function displayProfile(){const p=profiles[val("displayType")];$("displayControls").hidden=!p.bus;$("i2cRow").hidden=p.bus!=="i2c";document.querySelectorAll(".spiRow").forEach(e=>e.hidden=p.bus!=="spi");$("displayInfo").textContent=!p.bus?"No external display.":p.size.join(" × ")+" · "+p.bus.toUpperCase()+(!p.supported?" · Driver pending; LED map will operate without this screen.":" · Driver integration included; physical testing still required.")}
+function show(i){step=i;document.querySelectorAll("[data-step]").forEach(e=>e.hidden=Number(e.dataset.step)!==step);[...$("nav").children].forEach((el,j)=>{el.className=step===j?"current":"";el.setAttribute("aria-current",step===j?"step":"false")});$("back").disabled=step===0;$("next").textContent=step===steps.length-1?"Save configuration":"Next";status();preview()}
+async function post(path,data){const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-Setup-Token":token},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error||"Request failed");return result}
+async function validate(save=false){try{await post(save?"save":"validate",{config:collect()});status(save?"Saved successfully. Restart the runtime to apply settings.":"Configuration is valid.")}catch(e){status(e.message,true)}}
+function loadForm(){
+ const h=config.hardware,d=config.display,w=config.weather,b=config.brightness;
+ for(const [id,v] of Object.entries({count:h.led_count,gpio:h.gpio,order:h.order,frequency:h.frequency_hz,legendLocation:config.legend.location,displayType:d.type,rotation:d.rotation,interval:d.interval,mode:d.mode,address:d.i2c_address,cs:d.spi_cs,dc:d.dc,reset:d.reset,displayAirports:d.airports.join(", "),day:b.day*100,night:b.night*100,dayStart:b.day_start,nightStart:b.night_start,timezone:b.timezone,budget:h.led_budget_amps,maxma:h.max_pixel_ma,idlema:h.idle_pixel_ma,refresh:w.refresh_seconds,stale:w.stale_minutes,expire:w.expire_minutes,wind:w.wind_knots,highwind:w.high_wind_knots,effect:w.wind_effect,phaseSeconds:w.phase_seconds}))set(id,v);
+ for(const [id,v] of Object.entries({windEnabled:w.wind_animation,thunderEnabled:w.thunder_animation,gustAlways:w.gust_always}))check(id,v);
+ legendOrder=[...config.legend.items];customPositions={...config.legend.positions};writeMapping(config.airports);drawLegend();displayProfile();show(0);
+}
+async function init(){
+ try{const r=await fetch("/api/config");const data=await r.json();if(!r.ok)throw Error(data.error);({config,token,displays:profiles,legendItems}=data);
+ for(const [id,p] of Object.entries(profiles)){const option=document.createElement("option");option.value=id;option.textContent=p.name+(p.supported?"":" (driver pending)");$("displayType").append(option)}
+ steps.forEach((name,i)=>{const b=document.createElement("button");b.textContent=(i+1)+". "+name;b.onclick=()=>show(i);$("nav").append(b)});
+ loadForm();$("next").disabled=false;
+ }catch(e){status(e.message,true)}
+}
+$("next").onclick=()=>step===steps.length-1?validate(true):show(step+1);
+$("back").onclick=()=>show(Math.max(0,step-1));$("validateButton").onclick=()=>validate(false);
+$("legendLocation").onchange=drawLegend;$("count").onchange=drawLegend;$("displayType").onchange=displayProfile;$("assignments").oninput=preview;
+["day","night","budget","maxma","idlema"].forEach(id=>$(id).oninput=preview);
+$("airportFile").onchange=async()=>{const f=$("airportFile").files[0];if(f){if(f.size>200000){status("Airport file is too large",true);return}set("importText",await f.text())}};
+$("importButton").onclick=async()=>{try{if(val("assignments").trim()&&!confirm("Replace existing airport assignments?"))return;const original=val("assignments");set("assignments","");let c;try{c=collect()}finally{set("assignments",original)}const result=await post("import",{config:c,lines:val("importText")});writeMapping(result.airports);set("displayAirports","");preview();status("Imported "+Object.keys(result.airports).length+" airport assignments.")}catch(e){status(e.message,true)}};
+init();
+</script></body></html>
