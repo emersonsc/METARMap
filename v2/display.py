@@ -42,11 +42,14 @@ def page_image(size, color, config, code, obs, now, raw=False, page=0):
         else:
             gust = f"G{text_value(obs.gust)}" if obs.gust is not None else ""
             direction = obs.direction if obs.direction.isascii() else "--"
+            vis = "--" if obs.visibility in ("—", "M", "", "////") else obs.visibility + "SM"
+            pressure = (f"SLP {text_value(obs.sea_level_hpa)}hPa" if obs.altimeter_inhg is None and obs.sea_level_hpa is not None
+                        else f"ALT {text_value(obs.altimeter_inhg)}")
             lines = [f"{observed}  {state}",
                      f"W {direction}/{text_value(obs.wind)}{gust}KT",
-                     f"VIS {obs.visibility}SM",
+                     f"VIS {vis}",
                      f"T {text_value(obs.temperature)} D {text_value(obs.dewpoint)}C",
-                     f"ALT {text_value(obs.altimeter_inhg)}",
+                     pressure,
                      *[f"{cover} {text_value(base, 'ft')}" for cover, base in obs.clouds]]
             if obs.weather:
                 lines.append(obs.weather)

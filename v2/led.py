@@ -21,14 +21,20 @@ def wind_effect(base, weather):
     return tuple(c // 3 for c in base) if weather["wind_effect"] == "fade" else OFF
 
 
-def airport_color(config, obs, now, phase):
+def lightning_color(base, flash, elapsed):
+    """Two brief pulses at most in the thunder phase, spaced 0.5 s apart."""
+    # Keep the familiar base color between flashes; no sustained rapid strobe.
+    return flash if 0 <= elapsed < 0.18 or 0.5 <= elapsed < 0.68 else base
+
+
+def airport_color(config, obs, now, phase, phase_elapsed=0.0):
     w, c = config["weather"], config["colors"]
     state = category(obs, now, w)
     base = tuple(c[state])
     if state in ("STALE", "UNKNOWN") or phase == 0:
         return base
     if w["thunder_animation"] and obs.thunder and phase == 1:
-        return tuple(c["THUNDER"])
+        return lightning_color(base, tuple(c["THUNDER"]), phase_elapsed)
     if w["wind_animation"] and phase == 2:
         peak = max((x for x in (obs.wind, obs.gust) if x is not None), default=0)
         if peak >= w["high_wind_knots"]:
@@ -38,11 +44,11 @@ def airport_color(config, obs, now, phase):
     return base
 
 
-def legend_color(config, item, phase):
+def legend_color(config, item, phase, phase_elapsed=0.0):
     w, c = config["weather"], config["colors"]
     base = tuple(c["VFR"])
     if item == "THUNDER":
-        return (tuple(c[item]) if phase == 1 else base) if w["thunder_animation"] else OFF
+        return (lightning_color(base, tuple(c[item]), phase_elapsed) if phase == 1 else base) if w["thunder_animation"] else OFF
     if item == "HIGH_WIND":
         return (tuple(c[item]) if phase == 2 else base) if w["wind_animation"] else OFF
     if item == "WIND":
@@ -50,12 +56,12 @@ def legend_color(config, item, phase):
     return tuple(c[item])
 
 
-def frame(config, reports, now, phase):
+def frame(config, reports, now, phase, phase_elapsed=0.0):
     pixels = [OFF] * config["hardware"]["led_count"]
     for pos, code in config["airports"].items():
-        pixels[int(pos) - 1] = airport_color(config, reports.get(code), now, phase)
+        pixels[int(pos) - 1] = airport_color(config, reports.get(code), now, phase, phase_elapsed)
     for item, pos in legend_positions(config).items():
-        pixels[pos - 1] = legend_color(config, item, phase)
+        pixels[pos - 1] = legend_color(config, item, phase, phase_elapsed)
     return pixels
 
 

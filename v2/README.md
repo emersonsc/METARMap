@@ -7,9 +7,9 @@ A modernization of [Sarah Rueker's original METARMap](https://github.com/prueker
 ## What's included
 
 - Current [AWC JSON API](https://aviationweather.gov/data/api/), grouped station requests, latest observation selection, timeouts and backoff.
-- Independent weather, LED and external display processing; stale and expired observations are distinguished from actual weather. No copying of weather from nearby stations.
+- Independent weather, LED and external display processing; partial, stale and expired observations are distinguished from actual weather. No copying of weather from nearby stations.
 - Explicit one-based airport mappings, optional unused slots and legend placement at beginning, end, custom positions or none. Old airports lists can be imported.
-- Local browser setup with server-side configuration validation, atomic saves, RGB color order, configurable brightness, wind/thunder indicators and estimated per-frame current limiting.
+- Local browser setup with server-side configuration validation, atomic saves, RGB color order, configurable brightness, customizable LED colors, wind/thunder indicators and estimated per-frame current limiting.
 - Selectable SSD1306, SSD1309 and SSD1351 OLED drivers via luma.oled; ST7796 TFT profile is selectable but **driver implementation is pending**. Screen failures are isolated from the LEDs. Raw/decoded display pages and airport subset selection.
 - CLI simulation, individual LED and full-chain color tests; sample systemd unit.
 
@@ -40,7 +40,14 @@ Browse to http://localhost:8080 on your computer. Do not expose the development 
 4. Enter one mapping per line, for example `1, KCAD`. Alternatively, paste the old `airports` file (one station or NULL per line) and import. Import replaces the assignments, preserves NULL gaps and skips reserved legend positions. Editing the legend will not move existing airport assignments; correct any conflicts before saving.
 5. Configure brightness, thresholds and the LED current budget; validate and save.
 
-Use `config.json` only after saving through the portal. No actual airport list for the user's chart has been assumed.
+Use `config.json` only after saving through the portal. The [Great Lakes example](examples/great-lakes-airports.txt) contains the 173-station sequence and can be imported rather than assigned manually.
+
+### Partial reports and alerts
+
+- Cyan (RGB 0, 255, 255) means a **fresh report with usable weather but no official flight category** (for example Harrow/CXHA). It does not imply VFR or safe flying conditions. Gray means unavailable/expired data; orange means stale data.
+- The partial-report color is editable in Weather & power, along with all other palette colors. The optional Partial weather legend indicator is not selected by default, so existing mappings and seven-position legends are not moved. For eight legend indicators and 173 stations, use 181 physical LEDs if the chart has no other unused LEDs.
+- A fresh partial report retains wind and reported lightning alerts, just like a categorized METAR. Defaults: wind/gusts at 15 kt blink the base color, 25 kt or greater alternate with yellow; a reported thunder/lightning event uses a brief configurable-color (white by default) double pulse in its own phase (subject to the selected phase length). Between alerts the base color remains visible. Wind fade/blink and thresholds, alert colors, phase length, and alert enable/disable controls are configurable. Older saved wind settings are retained. Stale/unknown observations do not trigger alerts. This is based on reported METAR weather, not live lightning detection.
+- The decoded display retains available wind, temperature, dew point and sea-level pressure data. Missing visibility is shown as unavailable rather than clear. Older saved palettes are automatically extended with the new color without altering other settings.
 
 ## Tests and simulation
 
@@ -85,7 +92,7 @@ The tests use the configured daytime brightness and enforce the same estimated c
 ## Still to implement / validate
 
 - Physical Pi 3B tests, exact OLED and TFT hardware verification; ST7796 SPI initialization and high-resolution renderer.
-- Authenticated LAN management portal, functional live LED mapping/test controls, configurable LED color picker, live configuration reload and a native installer/updater.
+- Authenticated LAN management portal, functional live LED mapping/test controls, live configuration reload and a native installer/updater.
 - Sunrise/sunset schedules, physical display dimming/blanking and OLED burn-in mitigation, persistent weather cache, TAF and MQTT.
 - UI/browser visual QA and dependency verification on Raspberry Pi OS.
 

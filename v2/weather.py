@@ -40,6 +40,7 @@ class Observation:
     clouds: tuple
     name: str
     weather: str
+    sea_level_hpa: float | None = None
 
 
 def decode(row):
@@ -62,16 +63,32 @@ def decode(row):
                   for s in tokens + wx.upper().split()) or any(
                   re.fullmatch(r"LTG(?:IC|CC|CG|CA)*", s) for s in tokens)
     altim = numeric(row.get("altim"))
+    slp = numeric(row.get("slp"))
+    wind, gust = numeric(row.get("wspd")), numeric(row.get("wgst"))
+    temperature, dewpoint = numeric(row.get("temp")), numeric(row.get("dewp"))
+    visibility = row.get("visib")
+    clouds = tuple((str(x.get("cover") or "—"), numeric(x.get("base")))
+                   for x in (row.get("clouds") or []) if isinstance(x, dict))
+    # A fresh report with useful observations but no official category is not
+    # "no data". Never infer VFR (or any category) from missing visibility/ceiling.
+    has_data = (any(v is not None for v in (wind, gust, temperature, dewpoint, altim, slp))
+                or visibility not in (None, "", "M", "—", "////")
+                or any(cover not in ("—", "", "M", "///") for cover, _ in clouds)
+                or bool(wx.strip() or thunder))
+    if "NIL" in tokens:
+        state = "UNKNOWN"
+    elif row.get("fltCat") in CATEGORIES:
+        state = row["fltCat"]
+    else:
+        state = "PARTIAL" if has_data else "UNKNOWN"
     return Observation(
-        sid, epoch, row["fltCat"] if row.get("fltCat") in CATEGORIES else "UNKNOWN",
-        raw, numeric(row.get("wspd")), numeric(row.get("wgst")), thunder,
+        sid, epoch, state,
+        raw, wind, gust, thunder,
         str(row.get("wdir") if row.get("wdir") is not None else "—"),
-        str(row.get("visib") if row.get("visib") is not None else "—"),
-        numeric(row.get("temp")), numeric(row.get("dewp")),
+        str(visibility if visibility is not None else "—"),
+        temperature, dewpoint,
         round(altim / 33.8638866667, 2) if altim is not None else None,
-        tuple((str(x.get("cover") or "—"), numeric(x.get("base")))
-              for x in (row.get("clouds") or []) if isinstance(x, dict)),
-        str(row.get("name") or sid), wx,
+        clouds, str(row.get("name") or sid), wx, slp,
     )
 
 
@@ -112,7 +129,7 @@ def fetch(ids, stop=None):
 
 
 def category(obs, now, weather):
-    if obs is None or obs.epoch > now + 300:
+    if obs is None or obs.category == "UNKNOWN" or obs.epoch > now + 300:
         return "UNKNOWN"
     age = (now - obs.epoch) / 60
     if age >= weather["expire_minutes"]:

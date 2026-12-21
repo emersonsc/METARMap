@@ -15,7 +15,7 @@ nav button.current{background:#223b40;color:var(--accent);font-weight:700}.panel
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}label{display:block;font-weight:600;margin:0 0 6px}
 label small,small{display:block;color:var(--muted);font-size:12px;font-weight:400}input,select,textarea,button{font:inherit}
 input:not([type=checkbox]),select,textarea{width:100%;background:#101a23;border:1px solid #4b606d;border-radius:7px;color:#edf4f7;padding:9px}
-input[type=checkbox]{accent-color:var(--accent)}textarea{min-height:170px;font:13px/1.5 ui-monospace,monospace;resize:vertical}
+input[type=color]{height:42px;padding:4px;cursor:pointer}input[type=checkbox]{accent-color:var(--accent)}textarea{min-height:170px;font:13px/1.5 ui-monospace,monospace;resize:vertical}
 button{cursor:pointer;background:#294451;border:1px solid #52717d;border-radius:7px;color:white;padding:9px 14px}button.primary{background:var(--accent);border-color:var(--accent);color:#15332d;font-weight:700}button:disabled{opacity:.5;cursor:not-allowed}
 .actions{display:flex;gap:10px;justify-content:space-between;border-top:1px solid var(--line);padding-top:18px;margin-top:22px}
 .legend-row{display:grid;grid-template-columns:25px minmax(105px,1fr) 90px 83px;gap:7px;align-items:center;margin:6px 0}.legend-row button{padding:4px 10px}
@@ -83,6 +83,9 @@ button{cursor:pointer;background:#294451;border:1px solid #52717d;border-radius:
 <label>Wind effect<select id="effect"><option>fade</option><option>blink</option></select></label>
 <label>Animation phase (seconds)<input id="phaseSeconds" type="number" min="0.5" max="10" step="0.5"></label>
 </div><div class="switches"><label><input id="windEnabled" type="checkbox">Wind alerts</label><label><input id="thunderEnabled" type="checkbox">Reported thunder/lightning alerts</label><label><input id="gustAlways" type="checkbox">Animate any reported gust</label></div>
+<h3>LED colors</h3><p>Partial weather is a recent report without a flight category. Wind and lightning alerts still work. Select any swatch to change its color.</p>
+<div class="fields" id="colorFields"></div>
+<small>Lightning: brief pulses of the selected thunder color; wind: selected blink/fade effect or high-wind color. You can disable either alert above.</small>
 <div class="notice" id="powerPreview"></div>
 </section>
 <section data-step="5" hidden>
@@ -96,13 +99,23 @@ button{cursor:pointer;background:#294451;border:1px solid #52717d;border-radius:
 "use strict";
 const $=id=>document.getElementById(id), steps=["LED hardware","Legend","Display","Airports","Weather & power","Review"];
 let config,token,profiles,legendItems,step=0,legendOrder=[],customPositions={};
-const labels={VFR:"VFR",MVFR:"MVFR",IFR:"IFR",LIFR:"LIFR",THUNDER:"Thunder/lightning",WIND:"Wind",HIGH_WIND:"High winds",STALE:"Stale data",UNKNOWN:"Unavailable"};
+const labels={VFR:"VFR",MVFR:"MVFR",IFR:"IFR",LIFR:"LIFR",THUNDER:"Thunder/lightning",WIND:"Wind",HIGH_WIND:"High winds",STALE:"Stale data",UNKNOWN:"Unavailable",PARTIAL:"Partial weather (no flight category)"};
 const val=id=>$(id).value, num=id=>Number(val(id)), checked=id=>$(id).checked;
 function status(text="",bad=false){$("message").textContent=text;$("message").className=bad?"error":""}
 function set(id,v){$(id).value=v}
 function check(id,v){$(id).checked=v}
 function mapping(){const out={};for(const line of val("assignments").split(/\r?\n/)){if(!line.trim())continue;const m=line.trim().match(/^([1-9]\d*)\s*[,\s]\s*([A-Za-z0-9]{3,4})$/);if(!m)throw Error("Invalid assignment: "+line);if(Object.hasOwn(out,m[1]))throw Error("Duplicate LED "+m[1]);out[m[1]]=m[2].toUpperCase()}return out}
 function writeMapping(m){set("assignments",Object.keys(m).sort((a,b)=>+a-+b).map(k=>k+", "+m[k]).join("\n"))}
+const rgbToHex=rgb=>"#"+rgb.map(x=>x.toString(16).padStart(2,"0")).join("");
+const hexToRgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+function drawColors(){
+  const container=$("colorFields");container.replaceChildren();
+  for(const [key,rgb] of Object.entries(config.colors)){
+    const label=document.createElement("label");label.textContent=labels[key]||key;
+    const input=document.createElement("input");input.type="color";input.id="color_"+key;input.value=rgbToHex(rgb);
+    label.append(input);container.append(label);
+  }
+}
 function collect(){
   const c=JSON.parse(JSON.stringify(config));
   Object.assign(c.hardware,{led_count:num("count"),gpio:num("gpio"),order:val("order"),frequency_hz:num("frequency"),led_budget_amps:num("budget"),max_pixel_ma:num("maxma"),idle_pixel_ma:num("idlema")});
@@ -111,6 +124,7 @@ function collect(){
   Object.assign(c.display,{type:val("displayType"),rotation:num("rotation"),interval:num("interval"),mode:val("mode"),i2c_address:val("address"),spi_cs:num("cs"),dc:num("dc"),reset:num("reset"),airports:val("displayAirports").toUpperCase().split(/[,\s]+/).filter(Boolean)});
   Object.assign(c.brightness,{day:num("day")/100,night:num("night")/100,day_start:val("dayStart"),night_start:val("nightStart"),timezone:val("timezone")});
   Object.assign(c.weather,{refresh_seconds:num("refresh"),stale_minutes:num("stale"),expire_minutes:num("expire"),wind_knots:num("wind"),high_wind_knots:num("highwind"),wind_effect:val("effect"),phase_seconds:num("phaseSeconds"),wind_animation:checked("windEnabled"),thunder_animation:checked("thunderEnabled"),gust_always:checked("gustAlways")});
+  c.colors=Object.fromEntries(Object.keys(config.colors).map(key=>[key,hexToRgb(val("color_"+key))]));
   return c;
 }
 function reserved(){
@@ -162,6 +176,7 @@ function loadForm(){
  const h=config.hardware,d=config.display,w=config.weather,b=config.brightness;
  for(const [id,v] of Object.entries({count:h.led_count,gpio:h.gpio,order:h.order,frequency:h.frequency_hz,legendLocation:config.legend.location,displayType:d.type,rotation:d.rotation,interval:d.interval,mode:d.mode,address:d.i2c_address,cs:d.spi_cs,dc:d.dc,reset:d.reset,displayAirports:d.airports.join(", "),day:b.day*100,night:b.night*100,dayStart:b.day_start,nightStart:b.night_start,timezone:b.timezone,budget:h.led_budget_amps,maxma:h.max_pixel_ma,idlema:h.idle_pixel_ma,refresh:w.refresh_seconds,stale:w.stale_minutes,expire:w.expire_minutes,wind:w.wind_knots,highwind:w.high_wind_knots,effect:w.wind_effect,phaseSeconds:w.phase_seconds}))set(id,v);
  for(const [id,v] of Object.entries({windEnabled:w.wind_animation,thunderEnabled:w.thunder_animation,gustAlways:w.gust_always}))check(id,v);
+ drawColors();
  legendOrder=[...config.legend.items];customPositions={...config.legend.positions};writeMapping(config.airports);drawLegend();displayProfile();show(0);
 }
 async function init(){

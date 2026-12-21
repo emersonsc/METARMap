@@ -48,14 +48,15 @@ def run(config, simulate, test_led=None, test_colors=False):
         last_scale = None
         while not stop.is_set():
             now = time.time()
-            phase = int(time.monotonic() / config["weather"]["phase_seconds"]) % 3
-            pixels, amps, scale = limit_frame(frame(config, store.snapshot(), now, phase),
+            phase_index, phase_elapsed = divmod(time.monotonic(), config["weather"]["phase_seconds"])
+            phase = int(phase_index) % 3
+            pixels, amps, scale = limit_frame(frame(config, store.snapshot(), now, phase, phase_elapsed),
                                                 config, brightness(config, now))
             if last_scale is None or abs(last_scale - scale) > 0.05:
                 LOG.info("LED brightness %.1f%%, estimated current %.2f A", scale*100, amps)
                 last_scale = scale
             output.show(pixels)
-            stop.wait(0.2)
+            stop.wait(0.05)  # Resolve the short lightning pulses; unchanged frames are skipped.
     finally:
         stop.set()
         output.close()

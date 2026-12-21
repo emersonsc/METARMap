@@ -12,11 +12,12 @@ import tempfile
 from zoneinfo import ZoneInfo
 
 
-LEGEND_ITEMS = ("VFR", "MVFR", "IFR", "LIFR", "THUNDER", "WIND", "HIGH_WIND", "STALE", "UNKNOWN")
+LEGEND_ITEMS = ("VFR", "MVFR", "IFR", "LIFR", "THUNDER", "WIND", "HIGH_WIND", "STALE", "UNKNOWN", "PARTIAL")
 PALETTE = {
     "VFR": [0, 255, 0], "MVFR": [0, 0, 255], "IFR": [255, 0, 0],
     "LIFR": [255, 0, 255], "THUNDER": [255, 255, 255],
     "HIGH_WIND": [255, 255, 0], "STALE": [255, 90, 0], "UNKNOWN": [80, 80, 80],
+    "PARTIAL": [0, 255, 255],
 }
 DISPLAYS = {
     "none": {"name": "None", "size": [0, 0], "bus": None, "supported": True},
@@ -36,7 +37,7 @@ def defaults():
         "airports": {},
         "weather": {"refresh_seconds": 300, "stale_minutes": 90, "expire_minutes": 180,
                     "wind_knots": 15, "high_wind_knots": 25, "wind_animation": True,
-                    "thunder_animation": True, "gust_always": False, "wind_effect": "fade",
+                    "thunder_animation": True, "gust_always": False, "wind_effect": "blink",
                     "phase_seconds": 1.0},
         "brightness": {"day": 0.4, "night": 0.08, "timezone": "America/Detroit",
                        "day_start": "07:00", "night_start": "19:00"},
@@ -158,6 +159,9 @@ def validate(raw):
         d["airports"] = list(dict.fromkeys(station(s) for s in d["airports"]))
         if not set(d["airports"]).issubset(set(normalized.values())):
             raise ValueError("Display airport list must use mapped airports")
+        # Upgrade older saved v1 palettes without changing their colors or legend mapping.
+        if isinstance(c["colors"], dict):
+            c["colors"].setdefault("PARTIAL", deepcopy(PALETTE["PARTIAL"]))
         if set(c["colors"]) != set(PALETTE):
             raise ValueError("Configuration must define all flight and alert colors")
         for label, rgb in c["colors"].items():

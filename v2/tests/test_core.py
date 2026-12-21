@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from config import defaults, validate, legend_positions, import_airports, save, load
 from weather import Observation, parse, category, fetch, WeatherStore
-from led import frame, limit_frame, OFF, airport_color
+from led import frame, limit_frame, OFF, airport_color, legend_color
 from portal import SetupServer
 import threading
 import urllib.request
@@ -80,6 +80,32 @@ class ConfigTests(unittest.TestCase):
                 save(p, self.c)
             self.assertEqual(p.read_bytes(), prior)
 
+    def test_legacy_palette_migration_preserves_mapping(self):
+        old = copy.deepcopy(self.c)
+        old["colors"].pop("PARTIAL")
+        old["colors"]["VFR"] = [1, 2, 3]
+        old["weather"]["wind_effect"] = "fade"
+        old["airports"] = {"173": "KBTL"}
+        updated = validate(old)
+        self.assertEqual(updated["colors"]["PARTIAL"], [0, 255, 255])
+        self.assertEqual(updated["colors"]["VFR"], [1, 2, 3])
+        self.assertEqual(updated["weather"]["wind_effect"], "fade")
+        self.assertEqual(updated["airports"], old["airports"])
+        self.assertEqual(legend_positions(updated), legend_positions(old))
+        self.assertNotIn("PARTIAL", old["colors"])
+
+    def test_optional_partial_legend_and_custom_color(self):
+        self.c["hardware"]["led_count"] = 181
+        self.c["legend"]["items"].append("PARTIAL")
+        self.c["colors"]["PARTIAL"] = [20, 210, 220]
+        self.c["airports"] = {"173": "KBTL"}
+        c = validate(self.c)
+        self.assertEqual(legend_positions(c)["PARTIAL"], 181)
+        self.assertEqual(frame(c, {}, time.time(), 0)[180], (20, 210, 220))
+        self.c["colors"]["PARTIAL"] = [256, 0, 0]
+        with self.assertRaises(ValueError):
+            validate(self.c)
+
     def test_nonfinite_budget(self):
         self.c["hardware"]["led_budget_amps"] = float("nan")
         with self.assertRaises(ValueError):
@@ -146,8 +172,60 @@ class WeatherTests(unittest.TestCase):
         self.assertFalse(parse([r],{"KTTS"})["KTTS"].thunder)
 
     def test_missing_category_and_nonfinite(self):
-        self.assertEqual(self.obs(fltCat=None,wspd="NaN").category,"UNKNOWN")
+        self.assertEqual(self.obs(fltCat=None,wspd="NaN").category,"PARTIAL")
         self.assertIsNone(self.obs(wspd="NaN").wind)
+
+    def partial(self, **kwargs):
+        # Representative actual CXHA-style report without ceiling or visibility.
+        row = {"icaoId":"CXHA", "obsTime":self.now-10,
+               "wspd":8, "wdir":260, "temp":5.8, "dewp":-3.6, "slp":1016.1,
+               "rawOb":"METAR CXHA 211800Z AUTO 26008KT 06/M04 RMK AO1 SLP161"}
+        return parse([row | kwargs], {"CXHA"})["CXHA"]
+
+    def test_partial_actual_weather_and_pressure(self):
+        obs = self.partial()
+        self.assertEqual(obs.category, "PARTIAL")
+        self.assertEqual(obs.sea_level_hpa, 1016.1)
+        self.assertEqual(obs.visibility, "—")
+        self.assertEqual(category(obs, self.now, self.c["weather"]), "PARTIAL")
+        self.assertEqual(airport_color(self.c, obs, self.now, 0), (0, 255, 255))
+        self.assertEqual(airport_color(self.c, obs, self.now, 2), (0, 255, 255))
+
+    def test_partial_wind_and_lightning(self):
+        obs = self.partial(wspd=20, wgst=20, rawOb="METAR CXHA 211800Z AUTO 26020KT RMK LTG DSNT")
+        self.assertTrue(obs.thunder)
+        self.assertEqual(airport_color(self.c, obs, self.now, 0), (0, 255, 255))
+        for t in (0.05, 0.55):
+            self.assertEqual(airport_color(self.c, obs, self.now, 1, t), (255, 255, 255))
+            self.assertEqual(legend_color(self.c, "THUNDER", 1, t), (255, 255, 255))
+        for t in (0.25, 0.8):
+            self.assertEqual(airport_color(self.c, obs, self.now, 1, t), (0, 255, 255))
+            self.assertEqual(legend_color(self.c, "THUNDER", 1, t), (0, 255, 0))
+        self.assertEqual(airport_color(self.c, obs, self.now, 2), OFF)
+        self.c["weather"]["wind_effect"] = "fade"
+        self.assertEqual(airport_color(self.c, obs, self.now, 2), (0, 85, 85))
+        high = self.partial(wgst=30)
+        self.assertEqual(airport_color(self.c, high, self.now, 2), (255, 255, 0))
+
+    def test_partial_disabled_and_stale_alerts(self):
+        obs = self.partial(wgst=35, wxString="VCTS")
+        self.assertEqual(airport_color(self.c, obs, self.now+90*60, 1),
+                         tuple(self.c["colors"]["STALE"]))
+        self.assertEqual(airport_color(self.c, obs, self.now+180*60, 2),
+                         tuple(self.c["colors"]["UNKNOWN"]))
+        self.c["weather"]["thunder_animation"] = False
+        self.c["weather"]["wind_animation"] = False
+        self.c["colors"]["PARTIAL"] = [3, 80, 93]
+        self.assertEqual(airport_color(self.c, obs, self.now, 1), (3,80,93))
+        self.assertEqual(airport_color(self.c, obs, self.now, 2), (3,80,93))
+
+    def test_empty_and_nil_are_unknown(self):
+        rows = [{"icaoId":"CXHA","obsTime":self.now-5},
+                {"icaoId":"CXHA","obsTime":self.now-5,"rawOb":"METAR CXHA 211800Z NIL"}]
+        for row in rows:
+            obs = parse([row], {"CXHA"})["CXHA"]
+            self.assertEqual(obs.category, "UNKNOWN")
+            self.assertEqual(category(obs, self.now+100*60, self.c["weather"]), "UNKNOWN")
 
     def test_batched_requests_204(self):
         class Empty:
@@ -195,6 +273,8 @@ class PortalTests(unittest.TestCase):
                     with urllib.request.urlopen(base+"/api/config",timeout=5) as r:
                         result=json.load(r)
                     c=result["config"]
+                    self.assertIn("PARTIAL", result["legendItems"])
+                    c["colors"]["PARTIAL"] = [12, 120, 200]
                     c["legend"]["location"]="end"
                     c["airports"]={"1":"KCAD"}
                     def post(route, data, token):
@@ -208,6 +288,7 @@ class PortalTests(unittest.TestCase):
                     self.assertFalse(path.exists())
                     self.assertTrue(post("save",{"config":c},result["token"])["saved"])
                     self.assertEqual(load(path)["airports"],{"1":"KCAD"})
+                    self.assertEqual(load(path)["colors"]["PARTIAL"], [12,120,200])
                     c["airports"]["174"]="KHTL"
                     with self.assertRaises(urllib.error.HTTPError) as err:
                         post("save",{"config":c},result["token"])
