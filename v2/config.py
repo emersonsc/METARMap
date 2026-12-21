@@ -1,0 +1,204 @@
+"""Validated configuration shared by the setup portal and runtime."""
+from __future__ import annotations
+
+from copy import deepcopy
+from datetime import time
+import json
+import math
+import os
+from pathlib import Path
+import re
+import tempfile
+from zoneinfo import ZoneInfo
+
+
+LEGEND_ITEMS = ("VFR", "MVFR", "IFR", "LIFR", "THUNDER", "WIND", "HIGH_WIND", "STALE", "UNKNOWN")
+PALETTE = {
+    "VFR": [0, 255, 0], "MVFR": [0, 0, 255], "IFR": [255, 0, 0],
+    "LIFR": [255, 0, 255], "THUNDER": [255, 255, 255],
+    "HIGH_WIND": [255, 255, 0], "STALE": [255, 90, 0], "UNKNOWN": [80, 80, 80],
+}
+DISPLAYS = {
+    "none": {"name": "None", "size": [0, 0], "bus": None, "supported": True},
+    "ssd1306": {"name": '0.96" SSD1306', "size": [128, 64], "bus": "i2c", "supported": True},
+    "ssd1309": {"name": '2.42" SSD1309', "size": [128, 64], "bus": "i2c", "supported": True},
+    "ssd1351": {"name": '1.5" SSD1351', "size": [128, 128], "bus": "spi", "supported": True},
+    "st7796": {"name": '3.5" ST7796', "size": [320, 480], "bus": "spi", "supported": False},
+}
+
+
+def defaults():
+    return {
+        "version": 1,
+        "hardware": {"led_count": 180, "gpio": 18, "order": "RGB", "frequency_hz": 800000,
+                     "max_pixel_ma": 60, "idle_pixel_ma": 1, "led_budget_amps": 5.5},
+        "legend": {"location": "none", "items": list(LEGEND_ITEMS[:7]), "positions": {}},
+        "airports": {},
+        "weather": {"refresh_seconds": 300, "stale_minutes": 90, "expire_minutes": 180,
+                    "wind_knots": 15, "high_wind_knots": 25, "wind_animation": True,
+                    "thunder_animation": True, "gust_always": False, "wind_effect": "fade",
+                    "phase_seconds": 1.0},
+        "brightness": {"day": 0.4, "night": 0.08, "timezone": "America/Detroit",
+                       "day_start": "07:00", "night_start": "19:00"},
+        "display": {"type": "none", "rotation": 0, "interval": 10, "i2c_address": "0x3c",
+                    "spi_cs": 0, "dc": 25, "reset": 24, "mode": "decoded", "airports": []},
+        "colors": deepcopy(PALETTE),
+    }
+
+
+def integer(x, lo, hi, field):
+    if type(x) is not int or not lo <= x <= hi:
+        raise ValueError(f"{field} must be an integer between {lo} and {hi}")
+    return x
+
+
+def number(x, lo, hi, field):
+    if type(x) not in (int, float) or not math.isfinite(x) or not lo <= x <= hi:
+        raise ValueError(f"{field} must be between {lo} and {hi}")
+    return x
+
+
+def choice(x, choices, field):
+    if x not in choices:
+        raise ValueError(f"Invalid {field}: {x}")
+    return x
+
+
+def boolean(x, field):
+    if type(x) is not bool:
+        raise ValueError(f"{field} must be true or false")
+
+
+def station(x):
+    if not isinstance(x, str) or not re.fullmatch(r"[A-Z0-9]{3,4}", x.strip().upper()) or x.strip().upper() == "NULL":
+        raise ValueError(f"Invalid station identifier: {x}")
+    return x.strip().upper()
+
+
+def legend_positions(config):
+    count = config["hardware"]["led_count"]
+    legend = config["legend"]
+    location = choice(legend["location"], ("beginning", "end", "custom", "none"), "legend location")
+    items = legend["items"]
+    if not isinstance(items, list) or any(i not in LEGEND_ITEMS for i in items) or len(set(items)) != len(items):
+        raise ValueError("Legend indicators must be unique and recognized")
+    if location == "none":
+        return {}
+    if not items or len(items) > count:
+        raise ValueError("Legend must contain at least one indicator and fit the LED count")
+    if location == "custom":
+        if not isinstance(legend["positions"], dict) or set(legend["positions"]) != set(items):
+            raise ValueError("Assign one custom position to every selected legend indicator")
+        positions = {i: integer(legend["positions"][i], 1, count, f"{i} LED") for i in items}
+    else:
+        start = 1 if location == "beginning" else count - len(items) + 1
+        positions = {i: start + j for j, i in enumerate(items)}
+    if len(set(positions.values())) != len(positions):
+        raise ValueError("Legend positions must be unique")
+    return positions
+
+
+def validate(raw):
+    """Return a new normalized configuration; do not mutate the caller's data."""
+    c = deepcopy(raw)
+    try:
+        integer(c["version"], 1, 1, "Configuration version")
+        h, w, b, d = (c[k] for k in ("hardware", "weather", "brightness", "display"))
+        count = integer(h["led_count"], 1, 2000, "Total LED count")
+        choice(h["gpio"], (12, 18), "LED GPIO (PWM)")
+        choice(h["order"], ("RGB", "RBG", "GRB", "GBR", "BRG", "BGR"), "color order")
+        choice(h["frequency_hz"], (400000, 800000), "LED frequency")
+        number(h["max_pixel_ma"], 1, 100, "Maximum RGB current per pixel")
+        number(h["idle_pixel_ma"], 0, 10, "Idle current per pixel")
+        number(h["led_budget_amps"], 0.1, 100, "LED current budget")
+        if count * h["idle_pixel_ma"] / 1000 > h["led_budget_amps"]:
+            raise ValueError("Idle pixel current alone exceeds LED budget")
+        reserved = set(legend_positions(c).values())
+        if not isinstance(c["airports"], dict):
+            raise ValueError("Airport assignments must be an object of LED positions to station IDs")
+        normalized = {}
+        for key, code in c["airports"].items():
+            if not isinstance(key, str) or not re.fullmatch(r"[1-9][0-9]*", key):
+                raise ValueError("Airport LED positions must be positive whole numbers")
+            pos = integer(int(key), 1, count, "Airport position")
+            if pos in reserved:
+                raise ValueError(f"Airport LED {pos} overlaps the legend")
+            normalized[str(pos)] = station(code)
+        c["airports"] = normalized
+        integer(w["refresh_seconds"], 60, 3600, "Weather refresh")
+        integer(w["stale_minutes"], 1, 1440, "Stale threshold")
+        integer(w["expire_minutes"], w["stale_minutes"] + 1, 2880, "Expiration threshold")
+        number(w["wind_knots"], 1, 200, "Wind threshold")
+        number(w["high_wind_knots"], w["wind_knots"], 200, "High wind threshold")
+        number(w["phase_seconds"], 0.5, 10, "Animation phase duration")
+        choice(w["wind_effect"], ("fade", "blink"), "wind effect")
+        for key in ("wind_animation", "thunder_animation", "gust_always"):
+            boolean(w[key], key)
+        for key in ("day", "night"):
+            number(b[key], 0, 1, f"{key} brightness")
+        ZoneInfo(b["timezone"])
+        for key in ("day_start", "night_start"):
+            if not re.fullmatch(r"\d{2}:\d{2}", b[key]):
+                raise ValueError("Brightness times must be HH:MM")
+            time.fromisoformat(b[key])
+        choice(d["type"], DISPLAYS, "display type")
+        choice(d["rotation"], (0, 90, 180, 270), "display rotation")
+        integer(d["interval"], 5, 120, "Display rotation interval")
+        choice(d["mode"], ("decoded", "raw", "both"), "display mode")
+        choice(d["i2c_address"], ("0x3c", "0x3d"), "I2C address")
+        choice(d["spi_cs"], (0, 1), "SPI chip select")
+        for key in ("dc", "reset"):
+            integer(d[key], 4, 27, key)
+        if DISPLAYS[d["type"]]["bus"] == "spi":
+            pins = [h["gpio"], 10, 11, 8 if d["spi_cs"] == 0 else 7, d["dc"], d["reset"]]
+            if len(set(pins)) != len(pins):
+                raise ValueError("GPIO conflict between LED and SPI display")
+        if not isinstance(d["airports"], list):
+            raise ValueError("Display airports must be a list")
+        d["airports"] = list(dict.fromkeys(station(s) for s in d["airports"]))
+        if not set(d["airports"]).issubset(set(normalized.values())):
+            raise ValueError("Display airport list must use mapped airports")
+        if set(c["colors"]) != set(PALETTE):
+            raise ValueError("Configuration must define all flight and alert colors")
+        for label, rgb in c["colors"].items():
+            if not isinstance(rgb, list) or len(rgb) != 3:
+                raise ValueError(f"Invalid RGB color for {label}")
+            for channel in rgb:
+                integer(channel, 0, 255, label)
+    except (KeyError, TypeError, AttributeError, OverflowError) as exc:
+        raise ValueError(f"Invalid or missing configuration field: {exc}") from exc
+    return c
+
+
+def import_airports(config, lines):
+    """Convert an original airports file, preserving NULL slots and skipping reserved LEDs."""
+    c = validate(config)
+    reserved = set(legend_positions(c).values())
+    available = [p for p in range(1, c["hardware"]["led_count"] + 1) if p not in reserved]
+    codes = [line.strip().upper() for line in lines.splitlines() if line.strip()]
+    if len(codes) > len(available):
+        raise ValueError("Airport file has more slots than available LEDs")
+    return {str(p): station(code) for p, code in zip(available, codes) if code != "NULL"}
+
+
+def load(path):
+    return validate(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def save(path, config):
+    c = validate(config)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Atomic replace: a failed write cannot truncate an existing configuration.
+    fd, tmp = tempfile.mkstemp(prefix=".metarmap-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(c, file, indent=2, allow_nan=False)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    return c
