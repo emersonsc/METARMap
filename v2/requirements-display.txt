@@ -1,2 +1,4 @@
 luma.oled>=3.13,<4
-Pillow>=10
+Pillow>=10.1
+spidev>=3.6,<4; platform_machine == "armv7l" or platform_machine == "aarch64"
+RPi.GPIO>=0.7.1,<0.8; platform_machine == "armv7l" or platform_machine == "aarch64"

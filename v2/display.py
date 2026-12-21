@@ -3,6 +3,7 @@ import logging
 import time
 from datetime import datetime, timezone
 from config import DISPLAYS
+from display_power import DigitalPresence, level_at
 from weather import category
 
 LOG = logging.getLogger(__name__)
@@ -73,6 +74,9 @@ def open_device(config):
     profile = DISPLAYS[d["type"]]
     if d["type"] == "none":
         return None
+    if d["type"] == "st7796":
+        from tft import TFTDisplay
+        return TFTDisplay(d)
     if not profile["supported"]:
         raise NotImplementedError(f"{profile['name']} driver is not implemented yet")
     from luma.core.interface.serial import i2c, spi
@@ -92,6 +96,9 @@ def run_display(config, store, stop):
     dev = None
     try:
         dev = open_device(config)
+        if d["type"] == "st7796":
+            run_tft(config, store, stop, dev)
+            return
         codes = d["airports"] or list(dict.fromkeys(
             config["airports"][p] for p in sorted(config["airports"], key=int)))
         if not codes:
@@ -116,3 +123,60 @@ def run_display(config, store, stop):
                 dev.cleanup()
             except Exception:
                 LOG.exception("Display shutdown failed")
+
+
+def tft_selection(mode, codes, tick):
+    """Return the page type, airport and pagination counter for a display tick."""
+    modes = ("decoded", "summary", "alerts", "raw", "status") if mode == "rotate" else (
+        ("decoded", "raw") if mode == "both" else (mode,))
+    cycle, part = divmod(tick, len(modes))
+    selected = modes[part]
+    page = cycle if selected in ("summary", "alerts", "status") else cycle // len(codes)
+    return selected, codes[cycle % len(codes)], page
+
+
+def run_tft(config, store, stop, dev):
+    """Poll the sensor independently of page interval; never pause weather or LEDs."""
+    from tft_pages import tft_page
+    d = config["display"]
+    codes = d["airports"] or list(dict.fromkeys(
+        config["airports"][p] for p in sorted(config["airports"], key=int))) or ["MAP"]
+    sensor = None
+    last_seen = None
+    tick = 0
+    next_render = 0.0
+    last_level = None
+    try:
+        if d["sensor"] != "none":
+            try:
+                sensor = DigitalPresence(d["sensor_gpio"])
+                last_seen = time.monotonic()
+            except Exception:
+                LOG.exception("Presence sensor unavailable; screen remains active")
+        while not stop.is_set():
+            mono, now = time.monotonic(), time.time()
+            if sensor is not None:
+                try:
+                    if sensor.present():
+                        last_seen = mono
+                except Exception:
+                    LOG.exception("Presence sensor failed; screen remains active")
+                    try:
+                        sensor.close()
+                    except Exception:
+                        LOG.exception("Presence sensor cleanup failed")
+                    finally:
+                        sensor, last_seen = None, None
+            level = level_at(config, now, mono, last_seen)
+            if level > 0 and (mono >= next_render or last_level == 0):
+                mode, code, page = tft_selection(d["mode"], codes, tick)
+                dev.display(tft_page(dev.size, config, code, store.snapshot(), now, mode, page))
+                tick += 1
+                next_render = mono+d["interval"]
+            if level != last_level:
+                dev.set_brightness(level)
+                last_level = level
+            stop.wait(.2)
+    finally:
+        if sensor is not None:
+            sensor.close()

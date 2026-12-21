@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Local-only first-run setup/editing portal. Run as an ordinary user, not root."""
 import argparse
+import base64
+from io import BytesIO
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import hmac
 import json
@@ -31,7 +33,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -59,7 +61,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed_host() or not hmac.compare_digest(self.headers.get("X-Setup-Token", ""), self.server.token):
             self.response(403, {"error": "Invalid local setup session"})
             return
-        if self.path not in ("/api/validate", "/api/import", "/api/save"):
+        if self.path not in ("/api/validate", "/api/import", "/api/save", "/api/display-preview"):
             self.response(404, {"error": "Not found"})
             return
         try:
@@ -74,6 +76,23 @@ class Handler(BaseHTTPRequestHandler):
                 c["display"]["airports"] = []
                 c["airports"] = import_airports(c, data["lines"])
                 self.response(200, {"airports": c["airports"]})
+            elif self.path == "/api/display-preview":
+                from display_preview import SAMPLE_CODES, sample_page
+                from config import TFT_MODES
+                c = data["config"]
+                # Preview is synthetic and independent of unfinished airport/legend assignments.
+                c["airports"] = {}
+                c["legend"]["location"] = "none"
+                c["display"]["airports"] = []
+                c = validate(c)
+                if c["display"]["type"] != "st7796" or data["page"] not in TFT_MODES or data["airport"] not in SAMPLE_CODES:
+                    raise ValueError("Select an ST7796 preview layout and sample airport")
+                output = BytesIO()
+                try:
+                    sample_page(c, data["page"], data["airport"]).save(output, format="PNG")
+                except ImportError as exc:
+                    raise ValueError("Install Pillow from requirements-display.txt to render previews") from exc
+                self.response(200, {"image": "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")})
             else:
                 c = validate(data["config"])
                 if self.path == "/api/save":

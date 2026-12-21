@@ -24,7 +24,18 @@ DISPLAYS = {
     "ssd1306": {"name": '0.96" SSD1306', "size": [128, 64], "bus": "i2c", "supported": True},
     "ssd1309": {"name": '2.42" SSD1309', "size": [128, 64], "bus": "i2c", "supported": True},
     "ssd1351": {"name": '1.5" SSD1351', "size": [128, 128], "bus": "spi", "supported": True},
-    "st7796": {"name": '3.5" ST7796', "size": [320, 480], "bus": "spi", "supported": False},
+    "st7796": {"name": '3.5" ST7796', "size": [320, 480], "bus": "spi", "supported": True, "experimental": True},
+}
+
+
+DISPLAY_MODES = ("decoded", "raw", "both", "summary", "alerts", "status", "rotate")
+TFT_MODES = ("decoded", "raw", "summary", "alerts", "status")
+DISPLAY_DEFAULTS = {
+    "spi_hz": 16000000, "tft_bgr": True, "tft_invert": True,
+    "backlight_control": False, "backlight_gpio": 17, "backlight_active_high": True,
+    "screen_schedule": True, "screen_day": 1.0, "screen_night": 0.25,
+    "screen_dim": 0.20, "sensor": "none", "sensor_gpio": 23,
+    "dim_after": 300, "blank_after": 600,
 }
 
 
@@ -42,7 +53,8 @@ def defaults():
         "brightness": {"day": 0.4, "night": 0.08, "timezone": "America/Detroit",
                        "day_start": "07:00", "night_start": "19:00"},
         "display": {"type": "none", "rotation": 0, "interval": 10, "i2c_address": "0x3c",
-                    "spi_cs": 0, "dc": 25, "reset": 24, "mode": "decoded", "airports": []},
+                    "spi_cs": 0, "dc": 25, "reset": 24, "mode": "decoded", "airports": [],
+                    **deepcopy(DISPLAY_DEFAULTS)},
         "colors": deepcopy(PALETTE),
     }
 
@@ -142,18 +154,43 @@ def validate(raw):
             if not re.fullmatch(r"\d{2}:\d{2}", b[key]):
                 raise ValueError("Brightness times must be HH:MM")
             time.fromisoformat(b[key])
+        # Upgrade existing v1 configurations without claiming additional pins.
+        for key, value in DISPLAY_DEFAULTS.items():
+            d.setdefault(key, deepcopy(value))
         choice(d["type"], DISPLAYS, "display type")
         choice(d["rotation"], (0, 90, 180, 270), "display rotation")
         integer(d["interval"], 5, 120, "Display rotation interval")
-        choice(d["mode"], ("decoded", "raw", "both"), "display mode")
+        choice(d["mode"], DISPLAY_MODES if d["type"] in ("st7796", "none")
+               else ("decoded", "raw", "both"), "display mode")
+        integer(d["spi_hz"], 1000000, 32000000, "TFT SPI clock")
+        for key in ("tft_bgr", "tft_invert", "backlight_control", "backlight_active_high", "screen_schedule"):
+            boolean(d[key], key)
+        for key in ("screen_day", "screen_night", "screen_dim"):
+            number(d[key], 0, 1, key)
+        choice(d["sensor"], ("none", "pir", "mmwave"), "presence sensor")
+        for key in ("backlight_gpio", "sensor_gpio"):
+            integer(d[key], 4, 27, key)
+        integer(d["dim_after"], 5, 86400, "Dim after")
+        integer(d["blank_after"], d["dim_after"] + 1, 86400, "Blank after")
+        if d["type"] != "st7796" and (d["backlight_control"] or d["sensor"] != "none"):
+            raise ValueError("Managed backlight and presence sensing currently require the ST7796")
+        if d["sensor"] != "none" and not d["backlight_control"]:
+            raise ValueError("Presence sensing requires verified backlight control")
         choice(d["i2c_address"], ("0x3c", "0x3d"), "I2C address")
         choice(d["spi_cs"], (0, 1), "SPI chip select")
         for key in ("dc", "reset"):
             integer(d[key], 4, 27, key)
         if DISPLAYS[d["type"]]["bus"] == "spi":
             pins = [h["gpio"], 10, 11, 8 if d["spi_cs"] == 0 else 7, d["dc"], d["reset"]]
+            if d["type"] == "st7796":
+                # Reserve SPI0 pins even in write-only mode, including unused MISO/CE1.
+                pins = [h["gpio"], 7, 8, 9, 10, 11, d["dc"], d["reset"]]
+                if d["backlight_control"]:
+                    pins.append(d["backlight_gpio"])
+                if d["sensor"] != "none":
+                    pins.append(d["sensor_gpio"])
             if len(set(pins)) != len(pins):
-                raise ValueError("GPIO conflict between LED and SPI display")
+                raise ValueError("GPIO conflict between LEDs, display, backlight or sensor")
         if not isinstance(d["airports"], list):
             raise ValueError("Display airports must be a list")
         d["airports"] = list(dict.fromkeys(station(s) for s in d["airports"]))

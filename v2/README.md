@@ -10,7 +10,7 @@ A modernization of [Sarah Rueker's original METARMap](https://github.com/prueker
 - Independent weather, LED and external display processing; partial, stale and expired observations are distinguished from actual weather. No copying of weather from nearby stations.
 - Explicit one-based airport mappings, optional unused slots and legend placement at beginning, end, custom positions or none. Old airports lists can be imported.
 - Local browser setup with server-side configuration validation, atomic saves, RGB color order, configurable brightness, customizable LED colors, wind/thunder indicators and estimated per-frame current limiting.
-- Selectable SSD1306, SSD1309 and SSD1351 OLED drivers via luma.oled; ST7796 TFT profile is selectable but **driver implementation is pending**. Screen failures are isolated from the LEDs. Raw/decoded display pages and airport subset selection.
+- Selectable SSD1306, SSD1309 and SSD1351 OLED drivers via luma.oled; experimental ST7796 SPI TFT driver with five high-resolution layouts, optional managed backlight and digital presence sensing. Screen failures are isolated from the LEDs. Raw/decoded display pages and airport subset selection.
 - CLI simulation, individual LED and full-chain color tests; sample systemd unit.
 
 ## Try the setup wizard without hardware
@@ -49,6 +49,47 @@ Use `config.json` only after saving through the portal. The [Great Lakes example
 - A fresh partial report retains wind and reported lightning alerts, just like a categorized METAR. Defaults: wind/gusts at 15 kt blink the base color, 25 kt or greater alternate with yellow; a reported thunder/lightning event uses a brief configurable-color (white by default) double pulse in its own phase (subject to the selected phase length). Between alerts the base color remains visible. Wind fade/blink and thresholds, alert colors, phase length, and alert enable/disable controls are configurable. Older saved wind settings are retained. Stale/unknown observations do not trigger alerts. This is based on reported METAR weather, not live lightning detection.
 - The decoded display retains available wind, temperature, dew point and sea-level pressure data. Missing visibility is shown as unavailable rather than clear. Older saved palettes are automatically extended with the new color without altering other settings.
 
+## 3.5-inch ST7796 TFT
+
+Select the ST7796 in the Display setup step. It defaults to landscape when newly selected in the wizard; landscape (480×320) and portrait (320×480) are supported. Choose decoded weather, raw METAR, both, regional summary, alerts, status, or rotate through all five layouts. The summary counts unique mapped stations; alerts include fresh partial observations. The status page reports the newest actual observation, not the time the API was polled. The optional airport subset applies to station pages, not regional totals.
+
+**Experimental hardware support:** the driver uses documented ST7796S commands and reset defaults. This exact module has not been bench tested. Some panels require different initialization, inversion, color order or a lower SPI clock; the default clock is 16 MHz. Verify the actual board and its datasheet. See the [ST7796 SPI module reference](https://www.waveshare.com/wiki/3.5inch_LCD_Module) for controller context; that module may differ from yours.
+
+### Preview on a desktop (no Pi required)
+
+Install Pillow in a virtual environment, then use the Display step's Render sample button or generate PNGs with the same renderer used on the physical screen:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install 'Pillow>=10.1'
+.venv/bin/python portal.py --config config.json
+# Or export the five landscape pages with fictional METAR data:
+.venv/bin/python display_preview.py --page all --rotation 90 --output previews
+# Example partial-weather page:
+.venv/bin/python display_preview.py --airport CXHA --output partial.png
+```
+
+Preview data is synthetic and does not save settings or access GPIO. For previews on Raspberry Pi OS or Linux install `fonts-dejavu-core` for consistent fonts; the renderer has a Pillow fallback.
+
+### Default Pi 3B signals (BCM numbering)
+
+| Function | GPIO | Physical pin |
+| --- | --- | --- |
+| WS2811 data via level shifter | 18 | 12 |
+| SPI0 MOSI | 10 | 19 |
+| SPI0 SCLK | 11 | 23 |
+| SPI0 CE0 | 8 | 24 |
+| TFT D/C | 25 | 22 |
+| TFT reset | 24 | 18 |
+| Optional backlight control | 17 | 11 |
+| Optional digital presence input | 23 | 16 |
+
+Enable SPI in Raspberry Pi OS. Common ground is required; verify your module's supply requirements separately from logic. The Pi GPIO is 3.3 V logic, not 5 V tolerant. SPI0 pins are reserved by validation; optional pins cannot conflict with LED or display pins.
+
+Managed backlight is **off by default**. Enable only after verifying a compatible logic-level backlight enable/PWM input or an appropriate external transistor/driver. Do not connect the raw backlight power directly to a GPIO. Use a suitable external pull resistor to establish an off state during boot/shutdown. Configure polarity to match the verified interface. Backlight PWM is software-driven and does not use the LED's hardware PWM channel.
+
+Optional PIR and mmWave selection uses an active-high digital presence output only (not serial radar communication). Confirm the sensor has a 3.3 V-compatible signal and provide appropriate power. A PIR detects movement rather than stationary occupancy; a suitable mmWave sensor may retain presence while people stand still. Default timeouts are 5 minutes to dim at up to 20% and 10 minutes to blank. Presence wakes the screen; the day/night schedule uses the same local times as the map but has independent brightness (100% / 25% defaults). With no sensor, or a detected sensor error, the screen uses its scheduled active brightness. A disconnected sensor that reads low cannot be distinguished from no presence. With backlight control disabled, no backlight or sensor GPIO is claimed. The LED map and weather updates continue regardless of screen power state.
+
 ## Tests and simulation
 
 ```sh
@@ -70,7 +111,7 @@ sudo apt install python3-venv python3-dev build-essential
 cd v2
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-pi.txt
-# Optional OLED dependency set:
+# Optional display dependency set:
 .venv/bin/pip install -r requirements-display.txt
 ```
 
@@ -91,9 +132,9 @@ The tests use the configured daytime brightness and enforce the same estimated c
 
 ## Still to implement / validate
 
-- Physical Pi 3B tests, exact OLED and TFT hardware verification; ST7796 SPI initialization and high-resolution renderer.
+- Physical Pi 3B tests, exact OLED/TFT panel initialization, backlight/presence wiring and optical color verification.
 - Authenticated LAN management portal, functional live LED mapping/test controls, live configuration reload and a native installer/updater.
-- Sunrise/sunset schedules, physical display dimming/blanking and OLED burn-in mitigation, persistent weather cache, TAF and MQTT.
+- Sunrise/sunset schedules, OLED burn-in mitigation, persistent weather cache, TAF and MQTT.
 - UI/browser visual QA and dependency verification on Raspberry Pi OS.
 
 ## Planned optional guest map

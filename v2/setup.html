@@ -50,12 +50,47 @@ button{cursor:pointer;background:#294451;border:1px solid #52717d;border-radius:
 <div class="fields" id="displayControls">
 <label>Rotation<select id="rotation"><option>0</option><option>90</option><option>180</option><option>270</option></select></label>
 <label>Seconds per screen<input id="interval" type="number" min="5" max="120"></label>
-<label>Content<select id="mode"><option value="decoded">Decoded weather</option><option value="raw">Raw METAR</option><option value="both">Alternate raw and decoded</option></select></label>
+<label>Content<select id="mode"><option value="decoded">Decoded weather</option><option value="raw">Raw METAR</option><option value="both">Alternate raw and decoded</option><option class="tft-mode" value="summary">Regional summary</option><option class="tft-mode" value="alerts">Active weather alerts</option><option class="tft-mode" value="status">Map status</option><option class="tft-mode" value="rotate">Cycle all five layouts</option></select></label>
 <label id="i2cRow">I2C address<select id="address"><option>0x3c</option><option>0x3d</option></select></label>
 <label class="spiRow">SPI chip select<select id="cs"><option>0</option><option>1</option></select></label>
 <label class="spiRow">D/C (BCM GPIO)<input id="dc" type="number" min="4" max="27"></label>
 <label class="spiRow">Reset (BCM GPIO)<input id="reset" type="number" min="4" max="27"></label>
 <label>Display airport subset <small>Blank rotates through every mapped station.</small><input id="displayAirports" placeholder="KCAD, KHTL, KIKW"></label>
+</div>
+<div id="tftControls" hidden>
+<h3>TFT panel settings</h3>
+<div class="fields">
+<label>SPI clock (Hz)<input id="spiHz" type="number" min="1000000" max="32000000" step="1000000"></label>
+<div class="switches"><label><input id="tftBgr" type="checkbox">BGR panel color order</label><label><input id="tftInvert" type="checkbox">Panel color inversion</label></div>
+</div>
+<h3>Screen brightness and presence</h3>
+<label><input id="backlightControl" type="checkbox"> Enable managed backlight</label>
+<small>Only enable with a verified 3.3 V-compatible backlight control input or external driver. Never drive raw backlight LEDs from a GPIO.</small>
+<div id="backlightFields" hidden>
+<div class="fields">
+<label>Backlight GPIO (BCM)<input id="backlightGpio" type="number" min="4" max="27"></label>
+<label>Backlight polarity<select id="backlightPolarity"><option value="high">Active high</option><option value="low">Active low</option></select></label>
+<label>Day / active brightness (%)<input id="screenDay" type="number" min="0" max="100"></label>
+<label>Night brightness (%)<input id="screenNight" type="number" min="0" max="100"></label>
+</div>
+<label><input id="screenSchedule" type="checkbox"> Follow the day/night times configured in Weather &amp; power</label>
+<label>Presence sensor<select id="sensor"><option value="none">None — always active</option><option value="pir">PIR motion sensor (digital)</option><option value="mmwave">mmWave presence sensor (digital)</option></select></label>
+<div class="fields" id="sensorFields" hidden>
+<label>Sensor GPIO (BCM)<input id="sensorGpio" type="number" min="4" max="27"></label>
+<label>Dim brightness (%)<input id="screenDim" type="number" min="0" max="100"></label>
+<label>Dim after (seconds)<input id="dimAfter" type="number" min="5" max="86399"></label>
+<label>Blank after (seconds)<input id="blankAfter" type="number" min="6" max="86400"></label>
+</div>
+<small>Digital active-high, 3.3 V-compatible sensor output only. Presence restores the active screen. Airport LEDs remain independent.</small>
+</div>
+<h3>Hardware-free screen preview</h3>
+<p>Render a sample using the selected orientation, palette and layout. All sample weather is fictional.</p>
+<div class="fields">
+<label>Preview layout<select id="previewPage"><option value="decoded">Decoded weather</option><option value="raw">Raw METAR</option><option value="summary">Regional summary</option><option value="alerts">Active alerts</option><option value="status">Map status</option></select></label>
+<label>Sample station<select id="previewStation"><option>KGDW</option><option>KHTL</option><option>KCAD</option><option>CXHA</option><option>KAPN</option><option>KCIU</option><option>KBTL</option><option>CYZE</option></select></label>
+</div>
+<button id="renderPreview" type="button">Render sample</button>
+<img id="screenPreview" alt="Synthetic ST7796 screen preview" hidden style="display:block;max-width:100%;height:auto;margin:14px auto;border:1px solid #4b606d;border-radius:6px">
 </div>
 </section>
 <section data-step="3" hidden>
@@ -122,6 +157,8 @@ function collect(){
   c.legend={location:val("legendLocation"),items:[...legendOrder],positions:Object.fromEntries(legendOrder.map(i=>[i,Number(customPositions[i]||0)]))};
   c.airports=mapping();
   Object.assign(c.display,{type:val("displayType"),rotation:num("rotation"),interval:num("interval"),mode:val("mode"),i2c_address:val("address"),spi_cs:num("cs"),dc:num("dc"),reset:num("reset"),airports:val("displayAirports").toUpperCase().split(/[,\s]+/).filter(Boolean)});
+  const tft=c.display.type==="st7796", bl=tft&&checked("backlightControl");
+  Object.assign(c.display,{spi_hz:num("spiHz"),tft_bgr:checked("tftBgr"),tft_invert:checked("tftInvert"),backlight_control:bl,backlight_gpio:num("backlightGpio"),backlight_active_high:val("backlightPolarity")==="high",screen_schedule:checked("screenSchedule"),screen_day:num("screenDay")/100,screen_night:num("screenNight")/100,screen_dim:num("screenDim")/100,sensor:bl?val("sensor"):"none",sensor_gpio:num("sensorGpio"),dim_after:num("dimAfter"),blank_after:num("blankAfter")});
   Object.assign(c.brightness,{day:num("day")/100,night:num("night")/100,day_start:val("dayStart"),night_start:val("nightStart"),timezone:val("timezone")});
   Object.assign(c.weather,{refresh_seconds:num("refresh"),stale_minutes:num("stale"),expire_minutes:num("expire"),wind_knots:num("wind"),high_wind_knots:num("highwind"),wind_effect:val("effect"),phase_seconds:num("phaseSeconds"),wind_animation:checked("windEnabled"),thunder_animation:checked("thunderEnabled"),gust_always:checked("gustAlways")});
   c.colors=Object.fromEntries(Object.keys(config.colors).map(key=>[key,hexToRgb(val("color_"+key))]));
@@ -168,14 +205,31 @@ function preview(){
   const max=n*(num("maxma")*num("day")/100+num("idlema"))/1000;
   $("powerPreview").textContent="Estimated full-white daytime load: "+max.toFixed(2)+" A. LED budget: "+num("budget").toFixed(2)+" A. "+(max>num("budget")?"Output will be scaled down to stay within the estimated budget.":"Within the estimated LED budget.")+" Software limiting is not a fuse.";
 }
-function displayProfile(){const p=profiles[val("displayType")];$("displayControls").hidden=!p.bus;$("i2cRow").hidden=p.bus!=="i2c";document.querySelectorAll(".spiRow").forEach(e=>e.hidden=p.bus!=="spi");$("displayInfo").textContent=!p.bus?"No external display.":p.size.join(" × ")+" · "+p.bus.toUpperCase()+(!p.supported?" · Driver pending; LED map will operate without this screen.":" · Driver integration included; physical testing still required.")}
+function displayProfile(){
+ const p=profiles[val("displayType")], tft=val("displayType")==="st7796";
+ $("displayControls").hidden=!p.bus;$("i2cRow").hidden=p.bus!=="i2c";document.querySelectorAll(".spiRow").forEach(e=>e.hidden=p.bus!=="spi");
+ if(!tft&&$("mode").selectedOptions[0]?.classList.contains("tft-mode"))set("mode","decoded");
+ document.querySelectorAll(".tft-mode").forEach(e=>{e.hidden=!tft;e.disabled=!tft});
+ $("tftControls").hidden=!tft;
+ $("backlightFields").hidden=!checked("backlightControl");
+ $("sensorFields").hidden=val("sensor")==="none";
+ $("displayInfo").textContent=!p.bus?"No external display.":p.size.join(" × ")+" · "+p.bus.toUpperCase()+(p.experimental?" · Experimental driver; exact panel and backlight require hardware validation.":!p.supported?" · Driver pending; LED map will operate without this screen.":" · Driver integration included; physical testing still required.");
+ $("screenPreview").hidden=true;
+}
+async function renderPreview(){
+ $("renderPreview").disabled=true;
+ try{
+  const result=await post("display-preview",{config:collect(),page:val("previewPage"),airport:val("previewStation")});
+  $("screenPreview").src=result.image;$("screenPreview").hidden=false;status("Sample rendered. No configuration was saved.");
+ }catch(e){status(e.message,true)}finally{$("renderPreview").disabled=false}
+}
 function show(i){step=i;document.querySelectorAll("[data-step]").forEach(e=>e.hidden=Number(e.dataset.step)!==step);[...$("nav").children].forEach((el,j)=>{el.className=step===j?"current":"";el.setAttribute("aria-current",step===j?"step":"false")});$("back").disabled=step===0;$("next").textContent=step===steps.length-1?"Save configuration":"Next";status();preview()}
 async function post(path,data){const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-Setup-Token":token},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error||"Request failed");return result}
 async function validate(save=false){try{await post(save?"save":"validate",{config:collect()});status(save?"Saved successfully. Restart the runtime to apply settings.":"Configuration is valid.")}catch(e){status(e.message,true)}}
 function loadForm(){
  const h=config.hardware,d=config.display,w=config.weather,b=config.brightness;
- for(const [id,v] of Object.entries({count:h.led_count,gpio:h.gpio,order:h.order,frequency:h.frequency_hz,legendLocation:config.legend.location,displayType:d.type,rotation:d.rotation,interval:d.interval,mode:d.mode,address:d.i2c_address,cs:d.spi_cs,dc:d.dc,reset:d.reset,displayAirports:d.airports.join(", "),day:b.day*100,night:b.night*100,dayStart:b.day_start,nightStart:b.night_start,timezone:b.timezone,budget:h.led_budget_amps,maxma:h.max_pixel_ma,idlema:h.idle_pixel_ma,refresh:w.refresh_seconds,stale:w.stale_minutes,expire:w.expire_minutes,wind:w.wind_knots,highwind:w.high_wind_knots,effect:w.wind_effect,phaseSeconds:w.phase_seconds}))set(id,v);
- for(const [id,v] of Object.entries({windEnabled:w.wind_animation,thunderEnabled:w.thunder_animation,gustAlways:w.gust_always}))check(id,v);
+ for(const [id,v] of Object.entries({count:h.led_count,gpio:h.gpio,order:h.order,frequency:h.frequency_hz,legendLocation:config.legend.location,displayType:d.type,rotation:d.rotation,interval:d.interval,mode:d.mode,address:d.i2c_address,cs:d.spi_cs,dc:d.dc,reset:d.reset,displayAirports:d.airports.join(", "),spiHz:d.spi_hz,backlightGpio:d.backlight_gpio,backlightPolarity:d.backlight_active_high?"high":"low",screenDay:d.screen_day*100,screenNight:d.screen_night*100,screenDim:d.screen_dim*100,sensor:d.sensor,sensorGpio:d.sensor_gpio,dimAfter:d.dim_after,blankAfter:d.blank_after,day:b.day*100,night:b.night*100,dayStart:b.day_start,nightStart:b.night_start,timezone:b.timezone,budget:h.led_budget_amps,maxma:h.max_pixel_ma,idlema:h.idle_pixel_ma,refresh:w.refresh_seconds,stale:w.stale_minutes,expire:w.expire_minutes,wind:w.wind_knots,highwind:w.high_wind_knots,effect:w.wind_effect,phaseSeconds:w.phase_seconds}))set(id,v);
+ for(const [id,v] of Object.entries({windEnabled:w.wind_animation,thunderEnabled:w.thunder_animation,gustAlways:w.gust_always,tftBgr:d.tft_bgr,tftInvert:d.tft_invert,backlightControl:d.backlight_control,screenSchedule:d.screen_schedule}))check(id,v);
  drawColors();
  legendOrder=[...config.legend.items];customPositions={...config.legend.positions};writeMapping(config.airports);drawLegend();displayProfile();show(0);
 }
@@ -188,7 +242,7 @@ async function init(){
 }
 $("next").onclick=()=>step===steps.length-1?validate(true):show(step+1);
 $("back").onclick=()=>show(Math.max(0,step-1));$("validateButton").onclick=()=>validate(false);
-$("legendLocation").onchange=drawLegend;$("count").onchange=drawLegend;$("displayType").onchange=displayProfile;$("assignments").oninput=preview;
+$("legendLocation").onchange=drawLegend;$("count").onchange=drawLegend;$("displayType").onchange=()=>{if(val("displayType")==="st7796"){set("rotation",90);set("mode","rotate")}displayProfile()};$("backlightControl").onchange=displayProfile;$("sensor").onchange=displayProfile;$("rotation").onchange=()=>{$("screenPreview").hidden=true};$("previewPage").onchange=$("previewStation").onchange=()=>{$("screenPreview").hidden=true};$("renderPreview").onclick=renderPreview;$("assignments").oninput=preview;
 ["day","night","budget","maxma","idlema"].forEach(id=>$(id).oninput=preview);
 $("airportFile").onchange=async()=>{const f=$("airportFile").files[0];if(f){if(f.size>200000){status("Airport file is too large",true);return}set("importText",await f.text())}};
 $("importButton").onclick=async()=>{try{if(val("assignments").trim()&&!confirm("Replace existing airport assignments?"))return;const original=val("assignments");set("assignments","");let c;try{c=collect()}finally{set("assignments",original)}const result=await post("import",{config:c,lines:val("importText")});writeMapping(result.airports);set("displayAirports","");preview();status("Imported "+Object.keys(result.airports).length+" airport assignments.")}catch(e){status(e.message,true)}};
