@@ -22,7 +22,7 @@ cd v2
 python3 portal.py --config config.json
 ```
 
-Open http://127.0.0.1:8080. The default configuration leaves airports unassigned and the legend disabled, with 180 physical positions as an illustrative starting count for a 173-airport + seven-indicator map. Set the actual physical count. The setup server listens on loopback only; for a headless Pi run it under your normal SSH user and forward the same port from your computer:
+Open http://127.0.0.1:8080. The default configuration leaves airports unassigned and the legend disabled, with 180 physical positions as an illustrative starting count. For the updated 174-airport Great Lakes example, use at least 181 physical LEDs if seven legend indicators are selected. Set the actual physical count. The setup server listens on loopback only; for a headless Pi run it under your normal SSH user and forward the same port from your computer:
 
 ```sh
 ssh -L 8080:127.0.0.1:8080 YOUR_USER@YOUR_PI
@@ -35,17 +35,17 @@ Browse to http://localhost:8080 on your computer. Do not expose the development 
 ### Mapping your chart
 
 1. Enter the total number of physical LEDs, including any unused and legend pixels.
-2. Choose your legend location and indicators. With 180 LEDs and seven indicators at the end, LEDs 174–180 are reserved.
+2. Choose your legend location and indicators. For the 174-airport Great Lakes example with 181 LEDs and seven indicators at the end, LEDs 175–181 are reserved.
 3. Select the screen, orientation and bus settings, or none.
 4. Enter one mapping per line, for example `1, KCAD`. Alternatively, paste the old `airports` file (one station or NULL per line) and import. Import replaces the assignments, preserves NULL gaps and skips reserved legend positions. Editing the legend will not move existing airport assignments; correct any conflicts before saving.
 5. Configure brightness, thresholds and the LED current budget; validate and save.
 
-Use `config.json` only after saving through the portal. The [Great Lakes example](examples/great-lakes-airports.txt) contains the 173-station sequence and can be imported rather than assigned manually.
+Use `config.json` only after saving through the portal. The [Great Lakes example](examples/great-lakes-airports.txt) contains the 174-station sequence (KGDW at airport position 154) and can be imported rather than assigned manually.
 
 ### Partial reports and alerts
 
 - Cyan (RGB 0, 255, 255) means a **fresh report with usable weather but no official flight category** (for example Harrow/CXHA). It does not imply VFR or safe flying conditions. Gray means unavailable/expired data; orange means stale data.
-- The partial-report color is editable in Weather & power, along with all other palette colors. The optional Partial weather legend indicator is not selected by default, so existing mappings and seven-position legends are not moved. For eight legend indicators and 173 stations, use 181 physical LEDs if the chart has no other unused LEDs.
+- The partial-report color is editable in Weather & power, along with all other palette colors. The optional Partial weather legend indicator is not selected by default, so existing mappings and seven-position legends are not moved. For eight legend indicators and 174 stations, use 182 physical LEDs if the chart has no other unused LEDs.
 - A fresh partial report retains wind and reported lightning alerts, just like a categorized METAR. Defaults: wind/gusts at 15 kt blink the base color, 25 kt or greater alternate with yellow; a reported thunder/lightning event uses a brief configurable-color (white by default) double pulse in its own phase (subject to the selected phase length). Between alerts the base color remains visible. Wind fade/blink and thresholds, alert colors, phase length, and alert enable/disable controls are configurable. Older saved wind settings are retained. Stale/unknown observations do not trigger alerts. This is based on reported METAR weather, not live lightning detection.
 - The decoded display retains available wind, temperature, dew point and sea-level pressure data. Missing visibility is shown as unavailable rather than clear. Older saved palettes are automatically extended with the new color without altering other settings.
 
