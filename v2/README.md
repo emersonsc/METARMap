@@ -96,4 +96,16 @@ The tests use the configured daytime brightness and enforce the same estimated c
 - Sunrise/sunset schedules, physical display dimming/blanking and OLED burn-in mitigation, persistent weather cache, TAF and MQTT.
 - UI/browser visual QA and dependency verification on Raspberry Pi OS.
 
+## Planned optional guest map
+
+The core METARMap application will remain independently usable without guest-map hosting, a chart image, or an external hosting account. The guest map is a future, opt-in feature, not part of the current alpha.
+
+- **Initial and later setup:** disabled by default. The setup wizard will offer the guest-map option once implemented, and the same setting will be editable later in the administrator portal. Disabling it must leave the LED and display engine operational and stop guest access/publication. Local read-only hosting and optional external publication are separate choices; no public access is enabled automatically.
+- **Standard geographic map:** automatically position every configured station by its verified coordinates from station metadata (or a user-supplied correction). Fit the view to the configured stations. Use appropriately licensed geographic data with required attribution; choose the basemap implementation independently of any individual builder's chart. Unresolved coordinates are reported rather than guessed.
+- **Custom chart image:** optionally upload a chart or photograph the builder is authorized to display, then calibrate the geographic image or place markers by LED position in a browser editor. Store normalized image coordinates so the markers stay aligned when the view scales. The physical LED sequence remains independent of map placement. Do not bundle an individual builder's chart image in the reusable core project unless redistribution is authorized.
+- **Live weather:** serve a limited, read-only snapshot from the same weather and LED engine, including station identifiers, timestamps, base colors, wind/thunder alert states and legend. Display stale/unavailable data honestly; no separate NOAA polling per guest. Include a clear supplemental-weather disclaimer.
+- **Access and hosting:** keep the setup/configuration interface private; guest-only service exposes no write operations, hardware controls, credentials or private configuration. External hosting, if chosen, receives only the published snapshot and chart assets expressly selected for sharing. An offline Pi is indicated with a last-update timestamp, not presented as live weather.
+
+Acceptance: run the core app with hosting disabled; enable and disable later without moving airport or legend assignments; confirm a new installation can render the geographic map without a custom image; confirm resizing preserves markers on an uploaded image; verify guest access cannot mutate settings or operate hardware; verify both modes use the same source weather state.
+
 MIT license: see the original repository's LICENSE.
