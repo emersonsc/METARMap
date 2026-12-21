@@ -1,0 +1,19 @@
+[Unit]
+Description=METARMap v2 aviation weather LEDs
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/metarmap/v2
+ExecStart=/opt/metarmap/.venv/bin/python /opt/metarmap/v2/metarmap.py --config /etc/metarmap/config.json
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=15
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
