@@ -23,11 +23,17 @@ button{cursor:pointer;background:#294451;border:1px solid #52717d;border-radius:
 .stats{display:flex;flex-wrap:wrap;gap:20px}.stats strong{display:block;font-size:23px}.stats small{white-space:nowrap}
 #message{margin-top:14px;padding:12px;border-radius:7px;background:#213f35;color:#bbf2d9;overflow-wrap:anywhere}#message.error{background:#472a2c;color:#ffb9b9}#message:empty{display:none}
 .notice{padding:10px 12px;background:#253b46;border-radius:8px;color:#c9e1ee;margin:10px 0}.hidden,[hidden]{display:none!important}.switches label{display:flex;gap:9px;align-items:center}.split{display:flex;gap:12px;align-items:center}.split>*{flex:1}
+.check-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:16px 0}
+.check-summary div{border:1px solid var(--line);padding:9px 12px;border-radius:8px}.check-summary strong{display:block;font-size:21px}
+.check-results{max-height:430px;overflow:auto;border-top:1px solid var(--line);margin:12px 0}
+.check-row{display:grid;grid-template-columns:minmax(88px,1fr) minmax(105px,1fr) 2fr;gap:10px;padding:11px 2px;border-bottom:1px solid var(--line);align-items:start;font-size:13px}
+.check-row b{font-size:14px}.good{color:#9de0c8}.warn{color:#f2cb78}.bad{color:#ffadad}
+a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.toolbar button{flex:0 0 auto}
 @media(max-width:650px){.layout{grid-template-columns:1fr}nav{flex-direction:row;overflow:auto}nav button{white-space:nowrap}.panel{padding:16px}.fields{grid-template-columns:1fr}}
 </style>
 </head>
 <body><main>
-<header><div class="mark" aria-hidden="true">✦</div><div><h1>METARMap</h1><small>Local setup · Development preview</small></div></header>
+<header><div class="mark" aria-hidden="true">✦</div><div><h1>METARMap</h1><small>Local setup · Development preview</small></div><a href="/board" style="margin-left:auto">Virtual board</a></header>
 <div class="layout"><nav id="nav" aria-label="Setup steps"></nav><article class="panel">
 <section data-step="0">
 <h2>LED hardware</h2><p>Count every physical pixel, including airports, the legend and unused positions.</p>
@@ -124,16 +130,31 @@ button{cursor:pointer;background:#294451;border:1px solid #52717d;border-radius:
 <div class="notice" id="powerPreview"></div>
 </section>
 <section data-step="5" hidden>
-<h2>Review and save</h2><p>Validate the assignments on the server before writing the configuration. Restart the LED service to apply saved settings.</p>
-<div id="review"></div><button id="validateButton">Validate configuration</button>
+<h2>Weather service check</h2>
+<p>Verify the connection to Aviation Weather Center, check every configured station, and look for older reports when a current METAR is missing.</p>
+<div class="toolbar"><button id="checkWeather" class="primary" type="button">Run weather check</button><button id="editAirports" type="button">Edit airport codes</button></div>
+<div id="checkMessage" class="notice" role="status" aria-live="polite">No check has been run.</div>
+<div id="checkSummary" class="check-summary"></div>
+<label id="checkFilterRow" hidden>Show results<select id="checkFilter"><option value="all">All stations</option><option value="warnings">Warnings and unrecognized codes</option><option value="unrecognized">Unrecognized codes</option><option value="unmapped">Missing geographic coordinates</option></select></label>
+<div id="checkResults" class="check-results"></div>
+<label id="ackRow" hidden><input id="ackWeather" type="checkbox"> I understand that recognized stations with partial, stale or missing observations may not show a current flight category. Keep these stations in my map.</label>
+<small>Unrecognized codes must be corrected. No nearby station's weather is substituted. An AWC outage or incomplete check requires a retry rather than marking stations invalid.</small>
+</section>
+<section data-step="6" hidden>
+<h2>Review and save</h2><p>Your checked settings can be saved on this computer. Apply to the virtual board to start or restart a hardware-free simulation; physical hardware is managed separately.</p>
+<div id="review"></div>
+<div id="reviewCheck" class="notice"></div>
+<div class="toolbar"><button id="validateButton" type="button">Validate configuration</button><button id="saveOnly" type="button">Save only</button><a href="/board" id="openBoard" hidden target="_blank" rel="noopener">Open virtual board</a></div>
+<small>The virtual board is local-only, not a publicly hosted guest map. It never starts or restarts the physical LED service.</small>
 </section>
 <div id="message" role="status" aria-live="polite"></div>
 <div class="actions"><button id="back">Back</button><button class="primary" id="next" disabled>Next</button></div>
 </article></div></main>
 <script>
 "use strict";
-const $=id=>document.getElementById(id), steps=["LED hardware","Legend","Display","Airports","Weather & power","Review"];
+const $=id=>document.getElementById(id), steps=["LED hardware","Legend","Display","Airports","Weather & power","Weather check","Review & save"];
 let config,token,profiles,legendItems,step=0,legendOrder=[],customPositions={};
+let checkResult=null,checkSignature=null,checking=false,saving=false;
 const labels={VFR:"VFR",MVFR:"MVFR",IFR:"IFR",LIFR:"LIFR",THUNDER:"Thunder/lightning",WIND:"Wind",HIGH_WIND:"High winds",STALE:"Stale data",UNKNOWN:"Unavailable",PARTIAL:"Partial weather (no flight category)"};
 const val=id=>$(id).value, num=id=>Number(val(id)), checked=id=>$(id).checked;
 function status(text="",bad=false){$("message").textContent=text;$("message").className=bad?"error":""}
@@ -223,9 +244,81 @@ async function renderPreview(){
   $("screenPreview").src=result.image;$("screenPreview").hidden=false;status("Sample rendered. No configuration was saved.");
  }catch(e){status(e.message,true)}finally{$("renderPreview").disabled=false}
 }
-function show(i){step=i;document.querySelectorAll("[data-step]").forEach(e=>e.hidden=Number(e.dataset.step)!==step);[...$("nav").children].forEach((el,j)=>{el.className=step===j?"current":"";el.setAttribute("aria-current",step===j?"step":"false")});$("back").disabled=step===0;$("next").textContent=step===steps.length-1?"Save configuration":"Next";status();preview()}
+const checkLabels={current:"Current",partial:"Partial",stale:"Stale",expired:"Expired",no_data:"No usable data",unrecognized:"Unrecognized"};
+function checkMatches(){
+ try{return !!checkResult&&JSON.stringify(collect())===checkSignature&&Date.now()/1000-checkResult.report.checked_at<=900}catch{return false}
+}
+function checkReady(){return checkMatches()&&checkResult.report.can_save&&(!checkResult.report.requires_ack||checked("ackWeather"))}
+function updateButtons(){
+ if(!config)return;
+ $("next").disabled=saving||((step===5||step===6)&&!checkReady());
+ $("saveOnly").disabled=saving||!checkReady();
+ $("reviewCheck").textContent=checkReady()?"Weather check passed. Settings are ready to save.":"Run or repeat the weather check and acknowledge any warnings before saving.";
+}
+function show(i){
+ step=i;document.querySelectorAll("[data-step]").forEach(e=>e.hidden=Number(e.dataset.step)!==step);
+ [...$("nav").children].forEach((el,j)=>{el.className=step===j?"current":"";el.setAttribute("aria-current",step===j?"step":"false")});
+ $("back").disabled=step===0;$("next").textContent=step===steps.length-1?"Save & apply to virtual board":"Next";
+ status();preview();if(step===5)renderCheck();updateButtons();
+}
 async function post(path,data){const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-Setup-Token":token},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error||"Request failed");return result}
-async function validate(save=false){try{await post(save?"save":"validate",{config:collect()});status(save?"Saved successfully. Restart the runtime to apply settings.":"Configuration is valid.")}catch(e){status(e.message,true)}}
+function renderCheck(){
+ const report=checkResult?.report, valid=checkMatches();
+ $("checkSummary").replaceChildren();$("checkResults").replaceChildren();
+ $("checkFilterRow").hidden=!report||!valid;$("ackRow").hidden=!valid||!report?.requires_ack;
+ if(!report||!valid){
+  if(report)$("checkMessage").textContent="Settings changed or the check expired. Run it again.";
+  updateButtons();return;
+ }
+ $("checkMessage").textContent=report.can_save?
+  "Connected to AWC. "+(report.requires_ack?"Review warnings and acknowledge to continue.":"All configured station reports are current.")+
+  (report.unmapped?" "+report.unmapped+" station(s) have no geographic coordinates; their LEDs remain visible in wire order.":""):
+  "Connected to AWC, but "+report.counts.unrecognized+" code(s) could not be recognized. Edit them and run the check again.";
+ for(const [key,count] of Object.entries(report.counts)){
+  const tile=document.createElement("div"),n=document.createElement("strong"),label=document.createElement("small");
+  n.textContent=count;n.className=key==="current"?"good":key==="unrecognized"?"bad":"warn";label.textContent=checkLabels[key];tile.append(n,label);$("checkSummary").append(tile);
+ }
+ const filter=val("checkFilter");
+ const entries=[...report.entries].sort((a,b)=>(a.status==="unrecognized"?0:a.status==="current"?2:1)-(b.status==="unrecognized"?0:b.status==="current"?2:1)||a.positions[0]-b.positions[0]);
+ for(const e of entries){
+  if(filter==="warnings"&&e.status==="current"||filter==="unrecognized"&&e.status!=="unrecognized"||filter==="unmapped"&&e.mapped)continue;
+  const row=document.createElement("div"),first=document.createElement("div"),code=document.createElement("b"),led=document.createElement("small"),state=document.createElement("div"),info=document.createElement("div");
+  row.className="check-row";code.textContent=e.code;led.textContent="LED "+e.positions.join(", ");first.append(code,led);
+  state.textContent=checkLabels[e.status];state.className=e.status==="current"?"good":e.status==="unrecognized"?"bad":"warn";
+  const extra=document.createElement("small");extra.textContent=(e.observed_at?new Date(e.observed_at*1000).toISOString().replace("T"," ").slice(0,16)+" UTC · "+e.age_minutes+" min old":"No timestamp")+(e.evidence?" · "+e.evidence:"");state.append(extra);
+  info.textContent=e.detail;const name=document.createElement("small");name.textContent=e.name+(e.mapped?"":" · Coordinates unavailable");info.append(name);
+  row.append(first,state,info);$("checkResults").append(row);
+ }
+ if(!report.entries.length){$("checkResults").textContent="No airport assignments. Confirm to save a legend-only configuration."}
+ updateButtons();
+}
+async function runCheck(){
+ if(checking)return;
+ checking=true;checkResult=null;checkSignature=null;check("ackWeather",false);
+ $("checkWeather").disabled=true;$("checkMessage").textContent="Validating configuration…";renderCheck();
+ try{
+  const c=collect();const signature=JSON.stringify(c);
+  let job=await post("check/start",{config:c});
+  while(job.state==="running"){
+   $("checkMessage").textContent=job.message;
+   await new Promise(resolve=>setTimeout(resolve,700));
+   job=await post("check/status",{id:job.id});
+  }
+  if(job.state!=="complete")throw Error(job.message);
+  checkResult=job;checkSignature=signature;renderCheck();
+ }catch(e){$("checkMessage").textContent=e.message;status(e.message,true)}
+ finally{checking=false;$("checkWeather").disabled=false;updateButtons()}
+}
+async function validate(save=false,apply=false){
+ if(save&&!checkReady()){status("Run the weather check and acknowledge any warnings first.",true);show(5);return}
+ saving=save;updateButtons();
+ try{
+  const result=await post(save?"save":"validate",{config:collect(),check_id:checkResult?.id,acknowledge:checked("ackWeather"),apply_board:apply});
+  if(result.board_applied){$("openBoard").hidden=false;status("Saved and applied to the virtual board. Use Open virtual board to view live weather. No physical hardware was changed.")}
+  else status(save?"Configuration saved. The virtual board and physical runtime were not restarted.":"Configuration is valid.");
+ }catch(e){status(e.message,true)}
+ finally{saving=false;updateButtons()}
+}
 function loadForm(){
  const h=config.hardware,d=config.display,w=config.weather,b=config.brightness;
  for(const [id,v] of Object.entries({count:h.led_count,gpio:h.gpio,order:h.order,frequency:h.frequency_hz,legendLocation:config.legend.location,displayType:d.type,rotation:d.rotation,interval:d.interval,mode:d.mode,address:d.i2c_address,cs:d.spi_cs,dc:d.dc,reset:d.reset,displayAirports:d.airports.join(", "),spiHz:d.spi_hz,backlightGpio:d.backlight_gpio,backlightPolarity:d.backlight_active_high?"high":"low",screenDay:d.screen_day*100,screenNight:d.screen_night*100,screenDim:d.screen_dim*100,sensor:d.sensor,sensorGpio:d.sensor_gpio,dimAfter:d.dim_after,blankAfter:d.blank_after,day:b.day*100,night:b.night*100,dayStart:b.day_start,nightStart:b.night_start,timezone:b.timezone,budget:h.led_budget_amps,maxma:h.max_pixel_ma,idlema:h.idle_pixel_ma,refresh:w.refresh_seconds,stale:w.stale_minutes,expire:w.expire_minutes,wind:w.wind_knots,highwind:w.high_wind_knots,effect:w.wind_effect,phaseSeconds:w.phase_seconds}))set(id,v);
@@ -237,11 +330,11 @@ async function init(){
  try{const r=await fetch("/api/config");const data=await r.json();if(!r.ok)throw Error(data.error);({config,token,displays:profiles,legendItems}=data);
  for(const [id,p] of Object.entries(profiles)){const option=document.createElement("option");option.value=id;option.textContent=p.name+(p.supported?"":" (driver pending)");$("displayType").append(option)}
  steps.forEach((name,i)=>{const b=document.createElement("button");b.textContent=(i+1)+". "+name;b.onclick=()=>show(i);$("nav").append(b)});
- loadForm();$("next").disabled=false;
+ loadForm();updateButtons();
  }catch(e){status(e.message,true)}
 }
-$("next").onclick=()=>step===steps.length-1?validate(true):show(step+1);
-$("back").onclick=()=>show(Math.max(0,step-1));$("validateButton").onclick=()=>validate(false);
+$("next").onclick=()=>step===steps.length-1?validate(true,true):show(step+1);
+$("back").onclick=()=>show(Math.max(0,step-1));$("validateButton").onclick=()=>validate(false);$("saveOnly").onclick=()=>validate(true,false);$("checkWeather").onclick=runCheck;$("editAirports").onclick=()=>show(3);$("ackWeather").onchange=updateButtons;$("checkFilter").onchange=renderCheck;document.addEventListener("input",()=>{if(config)updateButtons()});
 $("legendLocation").onchange=drawLegend;$("count").onchange=drawLegend;$("displayType").onchange=()=>{if(val("displayType")==="st7796"){set("rotation",90);set("mode","rotate")}displayProfile()};$("backlightControl").onchange=displayProfile;$("sensor").onchange=displayProfile;$("rotation").onchange=()=>{$("screenPreview").hidden=true};$("previewPage").onchange=$("previewStation").onchange=()=>{$("screenPreview").hidden=true};$("renderPreview").onclick=renderPreview;$("assignments").oninput=preview;
 ["day","night","budget","maxma","idlema"].forEach(id=>$(id).oninput=preview);
 $("airportFile").onchange=async()=>{const f=$("airportFile").files[0];if(f){if(f.size>200000){status("Airport file is too large",true);return}set("importText",await f.text())}};

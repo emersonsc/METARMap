@@ -286,7 +286,20 @@ class PortalTests(unittest.TestCase):
                         post("save",{"config":c},"wrong")
                     self.assertEqual(err.exception.code,403)
                     self.assertFalse(path.exists())
-                    self.assertTrue(post("save",{"config":c},result["token"])["saved"])
+                    with self.assertRaises(urllib.error.HTTPError) as err:
+                        post("save",{"config":c},result["token"])
+                    self.assertEqual(err.exception.code,400)
+                    err.exception.close()
+                    from preflight import inspect
+                    from tests_fixture import FakeAWC
+                    with patch("portal.inspect",side_effect=lambda config,progress:inspect(config,progress,FakeAWC())):
+                        job=post("check/start",{"config":c},result["token"])
+                        for _ in range(100):
+                            job=post("check/status",{"id":job["id"]},result["token"])
+                            if job["state"]!="running":break
+                            time.sleep(.01)
+                    self.assertEqual(job["state"],"complete")
+                    self.assertTrue(post("save",{"config":c,"check_id":job["id"],"acknowledge":True},result["token"])["saved"])
                     self.assertEqual(load(path)["airports"],{"1":"KCAD"})
                     self.assertEqual(load(path)["colors"]["PARTIAL"], [12,120,200])
                     c["airports"]["174"]="KHTL"

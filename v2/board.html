@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>METARMap · Virtual board</title>
+<style>
+:root{color-scheme:dark;--bg:#101820;--panel:#17242e;--line:#344653;--muted:#acc1cb;--accent:#9de0c8;--warn:#f3c776}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf4f7;font:14px/1.45 system-ui,sans-serif}main{margin:auto;max-width:1420px;padding:24px}h1,h2,h3,p{margin:0}h1{font-size:26px}h2{font-size:17px}h3{font-size:14px}small,.muted{color:var(--muted)}a{color:var(--accent)}header,.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:18px}.title{display:flex;align-items:center;gap:13px}.mark{background:var(--accent);color:#102c29;border-radius:10px;font-size:24px;width:42px;height:42px;display:grid;place-items:center}.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select{font:inherit;color:inherit;background:#20333e;border:1px solid #526675;border-radius:7px;padding:8px 12px;cursor:pointer}button[aria-pressed="true"]{background:var(--accent);color:#14342e;border-color:var(--accent);font-weight:650}button:disabled{opacity:.5;cursor:default}button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.status{background:#203640;border:1px solid var(--line);border-radius:9px;padding:12px 14px;margin-bottom:15px;display:flex;gap:15px;flex-wrap:wrap;align-items:center;justify-content:space-between}.status.error{background:#442c2d;color:#ffc5c5}.status .success{color:var(--accent)}.dashboard{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}.panel-head{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}.panel-body{padding:14px 16px}.side{display:grid;gap:16px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}.stat{padding:12px;background:#182730;border:1px solid var(--line);border-radius:8px}.stat strong{font-size:23px;display:block}.legend{display:flex;flex-wrap:wrap;gap:11px;padding:12px 16px;border-top:1px solid var(--line)}.legend-item{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}.dot{width:11px;height:11px;border:1px solid #a5b6bd;border-radius:50%;display:inline-block;flex:none}.legend-item b{color:#edf4f7}.map{position:relative;background:#163345;min-height:400px;height:min(66vh,650px);touch-action:manipulation}.map canvas{position:absolute;inset:0;width:100%;height:100%}.map-controls{position:absolute;top:12px;left:12px;display:flex;gap:6px;z-index:1}.map-controls button{padding:6px 11px;background:#14232de8}.map-caption{padding:9px 14px;font-size:12px;color:var(--muted);background:#17242e}.wire{display:grid;grid-template-columns:repeat(auto-fill,minmax(65px,1fr));gap:7px;padding:14px}.wire button{padding:6px 2px;min-width:0;background:#15212a;display:grid;justify-items:center;gap:4px;line-height:1.15}.wire .dot{width:15px;height:15px}.wire small{font-size:10px}.wire button.selected{border:2px solid var(--accent);padding:5px 1px}.detail{display:grid;gap:10px}.detail select{width:100%}.detail dl{display:grid;grid-template-columns:1fr auto;gap:8px;margin:0;font-size:13px}.detail dt{color:var(--muted)}.detail dd{margin:0;text-align:right}.raw{background:#101820;border:1px solid #2d3f4a;border-radius:6px;padding:10px;overflow-wrap:anywhere;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace}.category{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:650}.screen{display:block;max-width:100%;height:auto;margin:auto;border:4px solid #0b1217;border-radius:5px;image-rendering:auto}.placeholder{padding:70px 22px;text-align:center;color:var(--muted);line-height:1.7}.screen-placeholder{color:var(--muted);font-size:13px}footer{color:var(--muted);margin-top:16px;font-size:12px} [hidden]{display:none!important}
+@media(max-width:900px){.dashboard{grid-template-columns:1fr}.side{grid-template-columns:repeat(2,minmax(0,1fr))}.map{height:55vh;min-height:350px}}@media(max-width:570px){main{padding:12px}.side{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.stat{padding:8px}.stat strong{font-size:18px}.map{min-height:340px}.panel-head{padding:12px}.wire{grid-template-columns:repeat(auto-fill,minmax(59px,1fr))}}
+</style>
+</head>
+<body><main>
+<header><div class="title"><div class="mark" aria-hidden="true">✦</div><div><h1>METARMap</h1><small>Virtual board · Local hardware-free simulator</small></div></div><div class="toolbar"><a href="/">Setup wizard</a><button id="stop" disabled>Stop virtual board</button></div></header>
+<div id="status" class="status" role="status" aria-live="polite"><span>Connecting to local board…</span></div>
+<div id="empty" class="panel placeholder" hidden><h2>No virtual board is running</h2><p>Open the setup wizard, run the weather check, then select <b>Save &amp; apply to virtual board</b>.</p><p><a href="/">Open setup wizard</a></p></div>
+<div id="dashboard" hidden>
+<div class="stats"><div class="stat"><small>Airport stations</small><strong id="statAirports">—</strong></div><div class="stat"><small>Total LED positions</small><strong id="statLeds">—</strong></div><div class="stat"><small>Estimated LED output</small><strong id="statAmps">—</strong><small id="statBrightness"></small></div></div>
+<div class="dashboard">
+<section class="panel"><div class="panel-head"><h2>Virtual map</h2><div class="toolbar"><button id="geoTab" aria-pressed="true">Geographic</button><button id="wireTab" aria-pressed="false">LED chain</button></div><label class="row"><input type="checkbox" id="physical"> Simulate configured brightness</label></div>
+<div id="geoView"><div class="map" id="map"><canvas id="base" aria-hidden="true"></canvas><canvas id="markers" aria-label="Geographic map of stations. Select a station using the station selector."></canvas><div class="map-controls"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="fit">Fit</button></div></div><div id="mapCaption" class="map-caption">Coordinates from AWC. Basemap: Natural Earth.</div></div>
+<div class="wire" id="wireView" hidden></div>
+<div id="legend" class="legend"></div>
+</section>
+<aside class="side">
+<section class="panel"><div class="panel-head"><h2>Station detail</h2></div><div class="panel-body detail"><label for="station">Select airport or LED</label><select id="station"></select><div id="stationDetail"></div><div class="raw" id="rawReport" hidden></div></div></section>
+<section class="panel"><div class="panel-head"><h2>External display</h2><small id="screenType"></small></div><div class="panel-body"><img class="screen" id="screen" hidden alt="Live rendering of configured external display"><p id="screenMessage" class="screen-placeholder">Waiting for board…</p></div></section>
+</aside></div></div>
+<footer>Supplemental visualization only — not for navigation or flight planning. Colors and animations use METAR reports, not live lightning detection. Geographic basemap is not an aeronautical sectional.</footer>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const labels={VFR:"VFR",MVFR:"MVFR",IFR:"IFR",LIFR:"LIFR",PARTIAL:"Partial",STALE:"Stale",UNKNOWN:"No data",THUNDER:"Thunder/lightning",WIND:"Wind",HIGH_WIND:"High wind"};
+let token,geometry,state,selected="",boardKey="",mapKey="",fitKey="",syncTime=0,connected=false,forceFrame=true,prevFrame=-1,screenDue=0,zoom=1,centerLat=0,centerLon=0,bounds=null,points=[],drag=null,basemapFailed=false;
+const base=$("base"), overlay=$("markers"), bctx=base.getContext("2d"),ctx=overlay.getContext("2d");
+const rgb=c=>"rgb("+c.join(",")+")";
+const wrap=(lon,around)=>around+((lon-around+180)%360+360)%360-180;
+function setStatus(message,error=false,extra=""){
+ const root=$("status");root.className="status"+(error?" error":"");root.replaceChildren();
+ const text=document.createElement("span");text.textContent=message;root.append(text);
+ if(extra){const time=document.createElement("small");time.textContent=extra;root.append(time)}
+}
+async function post(route,data={}){
+ const response=await fetch("/api/"+route,{method:"POST",headers:{"Content-Type":"application/json","X-Setup-Token":token},body:JSON.stringify(data)});
+ const result=await response.json();
+ if(!response.ok){const error=Error(result.error||"Request failed");error.code=response.status;throw error}return result;
+}
+function dateText(epoch){return epoch?new Date(epoch*1000).toISOString().replace("T"," ").slice(0,16)+" UTC":"None"}
+function buildBoard(){
+ const old=selected;
+ const legendByPos=Object.fromEntries(Object.entries(state.legend).map(([item,pos])=>[pos,item]));
+ $("station").replaceChildren();$("wireView").replaceChildren();
+ for(let n=1;n<=state.count;n++){
+  const code=state.airports[n],item=legendByPos[n],name=code||labels[item]||"Unused";
+  const opt=document.createElement("option");opt.value=String(n);opt.textContent=n+" · "+name;$("station").append(opt);
+  const button=document.createElement("button");button.type="button";button.dataset.pos=n;button.title="LED "+n+" · "+name;
+  const dot=document.createElement("span");dot.className="dot";dot.dataset.led=n;
+  const id=document.createElement("small");id.textContent="#"+n;const text=document.createElement("span");text.textContent=code||item||"—";
+  button.append(dot,id,text);button.onclick=()=>select(String(n),true);$("wireView").append(button);
+ }
+ select(old&&Number(old)<=state.count?old:String(Object.keys(state.airports)[0]||1),false);
+}
+function select(pos,highlight=true){
+ selected=String(pos);$("station").value=selected;
+ for(const btn of $("wireView").children)btn.classList.toggle("selected",btn.dataset.pos===selected);
+ if(highlight)forceFrame=true;
+ updateDetail();
+}
+function updateDetail(){
+ if(!state)return;
+ const code=state.airports[selected],station=state.stations[code],item=Object.keys(state.legend).find(k=>state.legend[k]===Number(selected));
+ const box=$("stationDetail");box.replaceChildren();$("rawReport").hidden=true;
+ if(!station){box.textContent=item?"Legend · "+labels[item]:"Unused LED position "+selected;return}
+ const title=document.createElement("div");title.className="category";const dot=document.createElement("span");dot.className="dot";dot.style.background=rgb(state.colors[station.category]);title.append(dot,document.createTextNode(code+" · "+labels[station.category]));box.append(title);
+ const name=document.createElement("small");name.textContent=station.name;box.append(name);
+ const details=document.createElement("dl");details.style.marginTop="12px";
+ const rows=[["LED position",selected],["Observation",dateText(station.observed_at)],["Age",station.observed_at?Math.max(0,Math.floor((state.now-station.observed_at)/60))+" min":"—"],["Wind",station.wind==null?"—":station.wind+" kt"],["Gust",station.gust==null?"—":station.gust+" kt"],["Reported thunder",station.thunder?"Yes":"No"],["Location",station.location?station.location.map(x=>x.toFixed(3)).join(", "):"Unavailable"]];
+ for(const [label,value] of rows){const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value;details.append(dt,dd)}box.append(details);
+ if(station.raw){$("rawReport").hidden=false;$("rawReport").textContent=station.raw}
+}
+function updateLegend(){
+ const counts={};for(const s of Object.values(state.stations))counts[s.category]=(counts[s.category]||0)+1;
+ $("legend").replaceChildren();
+ for(const key of ["VFR","MVFR","IFR","LIFR","PARTIAL","STALE","UNKNOWN"]){
+  const elem=document.createElement("span");elem.className="legend-item";const dot=document.createElement("span");dot.className="dot";dot.style.background=rgb(state.colors[key]);const label=document.createTextNode(labels[key]+" ");const count=document.createElement("b");count.textContent=counts[key]||0;elem.append(dot,label,count);$("legend").append(elem)
+ }
+}
+function viewport(){
+ const w=base.clientWidth,h=base.clientHeight;if(!w||!h)return null;
+ const ratio=Math.min(devicePixelRatio||1,2),width=Math.round(w*ratio),height=Math.round(h*ratio);
+ for(const c of [base,overlay])if(c.width!==width||c.height!==height){c.width=width;c.height=height}
+ bctx.setTransform(ratio,0,0,ratio,0,0);ctx.setTransform(ratio,0,0,ratio,0,0);
+ return {w,h,ratio};
+}
+function fitStations(){
+ const locs=Object.values(state.stations).map(s=>s.location).filter(Boolean);
+ if(!locs.length){centerLon=-95;centerLat=39;bounds={lonSpan:120,latSpan:75};zoom=1;return}
+ const lons=locs.map(p=>(p[1]+360)%360).sort((a,b)=>a-b);
+ let gap=-1,start=0;for(let i=0;i<lons.length;i++){const next=i===lons.length-1?lons[0]+360:lons[i+1];if(next-lons[i]>gap){gap=next-lons[i];start=next}}
+ const span=360-gap;centerLon=wrap(start+span/2,0);
+ const lats=locs.map(p=>p[0]);centerLat=(Math.max(...lats)+Math.min(...lats))/2;
+ bounds={lonSpan:Math.max(0.6,span*1.2),latSpan:Math.max(.6,(Math.max(...lats)-Math.min(...lats))*1.2)};
+ zoom=1;
+}
+function projection(w,h){
+ const cos=Math.max(.2,Math.cos(centerLat*Math.PI/180)),scale=Math.min((w-40)/(bounds.lonSpan*cos),(h-40)/bounds.latSpan)*zoom;
+ return {scale,cos,x:lon=>w/2+(lon-centerLon)*scale*cos,y:lat=>h/2-(lat-centerLat)*scale};
+}
+function paths(layer,p,w,h,polygon){
+ const path=new Path2D();
+ function ring(coords,shift){
+  if(!coords.length)return;
+  let lon=wrap(coords[0][0],centerLon)+shift;
+  path.moveTo(p.x(lon),p.y(coords[0][1]));
+  for(let i=1;i<coords.length;i++){lon=wrap(coords[i][0],lon);path.lineTo(p.x(lon),p.y(coords[i][1]))}
+  if(polygon)path.closePath();
+ }
+ function add(coords){
+  if(!coords.length)return;
+  // The downloaded vectors are split at the antimeridian; wrap around the map center.
+  // Draw only the visible longitude copies so dateline-adjacent boards work too.
+  for(const shift of [-360,0,360]){
+   const first=wrap(coords[0][0],centerLon)+shift;
+   let last=first,min=first,max=first,lo=coords[0][1],hi=lo;
+   for(const q of coords){last=wrap(q[0],last);min=Math.min(min,last);max=Math.max(max,last);lo=Math.min(lo,q[1]);hi=Math.max(hi,q[1])}
+   if(p.x(max)>=0&&p.x(min)<=w&&p.y(lo)>=0&&p.y(hi)<=h)ring(coords,shift);
+  }
+ }
+ for(const item of layer||[]){
+  if(item.type==="Polygon")item.coordinates.forEach(add);
+  else if(item.type==="MultiPolygon")item.coordinates.forEach(poly=>poly.forEach(add));
+  else if(item.type==="LineString")add(item.coordinates);
+  else if(item.type==="MultiLineString")item.coordinates.forEach(add);
+ }
+ return path;
+}
+function drawBase(){
+ if(!state||!bounds||$("geoView").hidden)return;
+ const v=viewport();if(!v)return;
+ const {w,h}=v,p=projection(w,h);bctx.clearRect(0,0,w,h);bctx.fillStyle="#203d4b";bctx.fillRect(0,0,w,h);
+ if(geometry){
+  bctx.fillStyle="#344a40";bctx.fill(paths(geometry.land,p,w,h,true),"evenodd");
+  bctx.fillStyle="#203d4b";bctx.fill(paths(geometry.lakes,p,w,h,true),"evenodd");
+  bctx.strokeStyle="#7b8a75";bctx.lineWidth=.8;bctx.stroke(paths(geometry.regions,p,w,h,false));
+  bctx.strokeStyle="#a4aa94";bctx.lineWidth=1.1;bctx.stroke(paths(geometry.borders,p,w,h,false));
+ }
+ const delta=(Math.min(w,h)/p.scale>25?10:Math.min(w,h)/p.scale>8?2:Math.min(w,h)/p.scale>2?1:.25);
+ bctx.strokeStyle="#92a9ae22";bctx.lineWidth=.7;
+ for(let lat=Math.ceil(Math.max(-90,centerLat-h/(2*p.scale))/delta)*delta;lat<=Math.min(90,centerLat+h/(2*p.scale));lat+=delta){bctx.beginPath();bctx.moveTo(0,p.y(lat));bctx.lineTo(w,p.y(lat));bctx.stroke()}
+ for(let lon=Math.ceil((centerLon-w/(2*p.scale*p.cos))/delta)*delta;lon<=centerLon+w/(2*p.scale*p.cos);lon+=delta){bctx.beginPath();bctx.moveTo(p.x(lon),0);bctx.lineTo(p.x(lon),h);bctx.stroke()}
+ points=[];
+ for(const [pos,code] of Object.entries(state.airports)){
+  const loc=state.stations[code]?.location;if(!loc)continue;
+  const x=p.x(wrap(loc[1],centerLon)),y=p.y(loc[0]);
+  if(x>=-15&&x<=w+15&&y>=-15&&y<=h+15)points.push({pos,code,x,y});
+ }
+ const missing=Object.values(state.stations).filter(s=>!s.location).length;
+ $("mapCaption").textContent=(basemapFailed?"Basemap unavailable · Coordinate grid only. ":"Coordinates: AWC · Basemap: Natural Earth. ")+(missing?missing+" station(s) without coordinates; see LED chain.":"All station coordinates available.")+" Not a sectional chart.";
+ forceFrame=true;
+}
+function drawFrame(frameIndex){
+ if(!state)return;
+ const colors=($("physical").checked?state.frames:state.raw_frames)[frameIndex];
+ $("statAmps").textContent=state.amps[frameIndex].toFixed(2)+" A";
+ $("statBrightness").textContent="Output scale "+Math.round(state.scales[frameIndex]*100)+"% · estimate";
+ if(!$("wireView").hidden){
+  for(const dot of $("wireView").querySelectorAll("[data-led]"))dot.style.background=rgb(colors[Number(dot.dataset.led)-1]);
+ }
+ if(!$("geoView").hidden&&base.clientWidth){
+  const w=base.clientWidth,h=base.clientHeight;ctx.clearRect(0,0,w,h);
+  for(const point of points){
+   const color=colors[Number(point.pos)-1],isSelected=point.pos===selected;
+   ctx.beginPath();ctx.arc(point.x,point.y,isSelected?7:4.5,0,Math.PI*2);
+   ctx.fillStyle=rgb(color);ctx.fill();ctx.strokeStyle=isSelected?"#f4fff1":"#101820";ctx.lineWidth=isSelected?2:1;ctx.stroke();
+  }
+  const point=points.find(p=>p.pos===selected);
+  if(point){ctx.font="bold 13px system-ui";const width=ctx.measureText(point.code).width+14,x=Math.min(w-width-4,Math.max(4,point.x+9)),y=Math.min(h-24,Math.max(4,point.y-27));ctx.fillStyle="#101820e8";ctx.fillRect(x,y,width,23);ctx.fillStyle="#ffffff";ctx.fillText(point.code,x+7,y+16)}
+ }
+}
+function animate(){
+ if(state&&connected&&!document.hidden){
+  const len=state.phase_seconds,elapsed=(state.cycle_offset+(performance.now()-syncTime)/1000)%(3*len),phase=Math.floor(elapsed/len),offset=elapsed-phase*len;
+  const idx=phase===0?0:phase===2?3:(offset<.18||(offset>=.5&&offset<.68))?1:2;
+  if(idx!==prevFrame||forceFrame){drawFrame(idx);prevFrame=idx;forceFrame=false}
+ }
+}
+function changeTab(geographic){
+ $("geoTab").setAttribute("aria-pressed",String(geographic));$("wireTab").setAttribute("aria-pressed",String(!geographic));
+ $("geoView").hidden=!geographic;$("wireView").hidden=geographic;if(geographic)drawBase();forceFrame=true;
+}
+$("geoTab").onclick=()=>changeTab(true);$("wireTab").onclick=()=>changeTab(false);
+$("physical").onchange=()=>{forceFrame=true};$("station").onchange=()=>select($("station").value);
+$("fit").onclick=()=>{fitStations();drawBase()};$("zoomIn").onclick=()=>{zoom=Math.min(zoom*1.35,30);drawBase()};$("zoomOut").onclick=()=>{zoom=Math.max(.5,zoom/1.35);drawBase()};
+overlay.addEventListener("pointerdown",e=>{drag={x:e.clientX,y:e.clientY,lon:centerLon,lat:centerLat};overlay.setPointerCapture(e.pointerId)});
+overlay.addEventListener("pointermove",e=>{
+ if(!drag||!bounds)return;
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(dx,dy)<5&&!drag.moved)return;drag.moved=true;
+ const p=projection(base.clientWidth,base.clientHeight);centerLon=wrap(drag.lon-dx/(p.scale*p.cos),0);centerLat=Math.min(89,Math.max(-89,drag.lat+dy/p.scale));drawBase();
+});
+overlay.addEventListener("pointerup",e=>{
+ if(drag&&!drag.moved){
+  const rect=overlay.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
+  const nearest=[...points].sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0];
+  if(nearest&&Math.hypot(nearest.x-x,nearest.y-y)<17)select(nearest.pos);
+ }drag=null;
+});
+overlay.addEventListener("pointercancel",()=>{drag=null});
+new ResizeObserver(()=>drawBase()).observe($("map"));
+$("stop").onclick=async()=>{try{await post("board/stop");connected=false;state=null;$("dashboard").hidden=true;$("empty").hidden=false;$("stop").disabled=true;setStatus("Virtual board stopped.")}catch(e){setStatus(e.message,true)}};
+async function updateScreen(){
+ if(!state)return;
+ $("screenType").textContent=state.display_type==="none"?"Disabled":state.display_type.toUpperCase();
+ if(state.display_type==="none"){$("screen").hidden=true;$("screenMessage").hidden=false;$("screenMessage").textContent="No external display selected.";return}
+ if(performance.now()<screenDue)return;
+ screenDue=performance.now()+Math.max(3000,state.display_interval*1000);
+ try{const image=await post("board/screen");$("screen").src=image.image;$("screen").hidden=false;$("screenMessage").hidden=true}
+ catch(e){$("screen").hidden=true;$("screenMessage").hidden=false;$("screenMessage").textContent=e.message}
+}
+async function poll(){
+ try{
+  const next=await post("board/state");
+  state=next;syncTime=performance.now();connected=true;
+  $("dashboard").hidden=false;$("empty").hidden=true;$("stop").disabled=false;
+  const key=JSON.stringify([state.id,state.airports,state.legend,state.count,state.display_type]);
+  const coords=JSON.stringify(Object.entries(state.stations).map(([id,s])=>[id,s.location]));
+  if(key!==boardKey){boardKey=key;buildBoard();screenDue=0;fitKey=""}
+  if(coords!==fitKey){fitKey=coords;fitStations();drawBase()}
+  $("statAirports").textContent=Object.keys(state.stations).length;$("statLeds").textContent=state.count;
+  updateLegend();updateDetail();forceFrame=true;
+  setStatus(state.weather.error?"AWC update failed — using last observations: "+state.weather.error:"Weather service connected · Virtual board active",!!state.weather.error,"Last successful retrieval: "+dateText(state.weather.last_success));
+  await updateScreen();
+ }catch(e){connected=false;setStatus(e.message,true);if(e.code===409){state=null;boardKey="";$("empty").hidden=false;$("dashboard").hidden=true;$("stop").disabled=true}}
+ finally{setTimeout(poll,2000)}
+}
+async function init(){
+ try{
+  const r=await fetch("/api/config");const data=await r.json();if(!r.ok)throw Error(data.error);token=data.token;
+  fetch("/basemap.json").then(r=>{if(!r.ok)throw Error("Basemap unavailable");return r.json()}).then(d=>{geometry=d;drawBase()}).catch(()=>{basemapFailed=true;drawBase()});
+  setInterval(animate,50);await poll();
+ }catch(e){setStatus(e.message,true)}
+}
+init();
+</script></body></html>

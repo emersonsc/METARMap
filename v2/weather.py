@@ -41,6 +41,8 @@ class Observation:
     name: str
     weather: str
     sea_level_hpa: float | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 def decode(row):
@@ -88,7 +90,7 @@ def decode(row):
         str(visibility if visibility is not None else "—"),
         temperature, dewpoint,
         round(altim / 33.8638866667, 2) if altim is not None else None,
-        clouds, str(row.get("name") or sid), wx, slp,
+        clouds, str(row.get("name") or sid), wx, slp, numeric(row.get("lat")), numeric(row.get("lon")),
     )
 
 
@@ -143,13 +145,22 @@ class WeatherStore:
     def __init__(self):
         self._reports = {}
         self._lock = threading.Lock()
+        self._last_success = None
+        self._last_error = None
 
     def snapshot(self):
         with self._lock:
             return self._reports.copy()
 
-    def update(self, latest):
+    def status(self):
         with self._lock:
+            return {"last_success": self._last_success, "error": self._last_error}
+
+    def update(self, latest, retrieved_at=None):
+        with self._lock:
+            if retrieved_at is not None:
+                self._last_success = retrieved_at
+                self._last_error = None
             for sid, obs in latest.items():
                 old = self._reports.get(sid)
                 if old is None or obs.epoch >= old.epoch:
@@ -162,10 +173,14 @@ class WeatherStore:
         while not stop.is_set():
             try:
                 latest = fetch(ids, stop)
-                self.update(latest)
+                if stop.is_set():
+                    break
+                self.update(latest, time.time())
                 LOG.info("Received %d/%d observations", len(latest), len(ids))
                 delay = period
             except (OSError, ValueError, TypeError) as exc:
+                with self._lock:
+                    self._last_error = str(exc)
                 delay = min(max(period, delay * 2), max(period, 1800))
                 LOG.warning("Weather update failed: %s; next attempt in %ss", exc, delay)
             stop.wait(delay)

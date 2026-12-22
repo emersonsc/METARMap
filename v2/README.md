@@ -11,6 +11,8 @@ A modernization of [Sarah Rueker's original METARMap](https://github.com/prueker
 - Explicit one-based airport mappings, optional unused slots and legend placement at beginning, end, custom positions or none. Old airports lists can be imported.
 - Local browser setup with server-side configuration validation, atomic saves, RGB color order, configurable brightness, customizable LED colors, wind/thunder indicators and estimated per-frame current limiting.
 - Selectable SSD1306, SSD1309 and SSD1351 OLED drivers via luma.oled; experimental ST7796 SPI TFT driver with five high-resolution layouts, optional managed backlight and digital presence sensing. Screen failures are isolated from the LEDs. Raw/decoded display pages and airport subset selection.
+- Required setup weather preflight, including station/airport metadata checks and explicit acknowledgment of missing/stale/partial observations.
+- Local virtual board: geographic coordinates, bundled lightweight geographic basemap, LED-chain view, live external display preview and shared weather/current-limiting renderer.
 - CLI simulation, individual LED and full-chain color tests; sample systemd unit.
 
 ## Try the setup wizard without hardware
@@ -30,7 +32,7 @@ cd METARMap/v2
 python3 portal.py --config config.json
 ```
 
-Browse to http://localhost:8080 on your computer. Do not expose the development setup server to the Internet or run it as root. It saves a local JSON data file, not executable code. Changes are loaded when the runtime starts; stop the wizard after saving and restart the runtime manually. It is not a live hardware-control dashboard yet.
+Browse to http://localhost:8080 on your computer. Do not expose the development setup server to the Internet or run it as root. It saves a local JSON data file, not executable code. **Save & apply to virtual board** starts/restarts only the portal's own GPIO-free simulator. Changes to the physical LED service still require a separate manual restart. **Save only** writes the file without restarting either process. It is not a physical hardware-control dashboard yet.
 
 ### Mapping your chart
 
@@ -38,9 +40,48 @@ Browse to http://localhost:8080 on your computer. Do not expose the development 
 2. Choose your legend location and indicators. For the 174-airport Great Lakes example with 181 LEDs and seven indicators at the end, LEDs 175–181 are reserved.
 3. Select the screen, orientation and bus settings, or none.
 4. Enter one mapping per line, for example `1, KCAD`. Alternatively, paste the old `airports` file (one station or NULL per line) and import. Import replaces the assignments, preserves NULL gaps and skips reserved legend positions. Editing the legend will not move existing airport assignments; correct any conflicts before saving.
-5. Configure brightness, thresholds and the LED current budget; validate and save.
+5. Configure brightness, thresholds and the LED current budget.
+6. Run the weather service check. Resolve codes not recognized by AWC. Review and acknowledge warnings about recognized stations with partial, stale, expired or unavailable observations.
+7. Choose **Save only** or **Save & apply to virtual board**.
 
 Use `config.json` only after saving through the portal. The [Great Lakes example](examples/great-lakes-airports.txt) contains the 174-station sequence (KGDW at airport position 154) and can be imported rather than assigned manually.
+
+### Weather service check
+
+The wizard requests current official METARs in groups of up to 100 IDs, searches up to 24 hours of available history for missing reports in smaller groups, and checks exact identifiers in AWC's station and airport information if reports or coordinates are missing. HTTP 204 means no matching data, not a network error or an invalid code. HTTP errors, unexpected response shapes, DNS errors and timeouts prevent completing the check. The check runs in the background so the browser remains responsive. It may take longer for very large lists or widespread station outages.
+
+| Result | Meaning | Save behavior |
+| --- | --- | --- |
+| Current | Fresh categorized report | Continue |
+| Partial | Fresh, usable data without official flight category | Acknowledge to continue |
+| Stale | Report exceeds the configured stale threshold | Acknowledge to continue |
+| Expired | Report exceeds the configured expiration threshold | Acknowledge to continue |
+| No usable data | Identifier recognized, no usable report found in the checked window | Acknowledge to continue |
+| Unrecognized | No exact match in the checked AWC records | Correct/verify the identifier and rerun |
+| Check failed | Service or request failure | Retry; no identifiers are classified as invalid |
+
+Absence from AWC does not prove an identifier is invalid worldwide. Airport metadata can confirm an airport exists even if it has no active METAR station; that is not proof it will ever report weather. The check does not consult NOTAMs, guess coordinates, or use nearby stations as substitutes. A successfully completed check is valid for 15 minutes and is bound to the exact normalized configuration. Changing settings requires another check. Unmapped coordinates do not block saving a recognized station.
+
+### Test a live virtual board on Windows
+
+From the `v2` directory in PowerShell:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
+.\.venv\Scripts\python.exe portal.py --config config.json
+```
+
+Open http://127.0.0.1:8080 and complete the weather check. Select **Save & apply to virtual board**, then **Open virtual board**, or browse to http://127.0.0.1:8080/board. The simulator does not need a Pi, LEDs, GPIO, display drivers or a separate `metarmap.py --simulate` process. Stop any old CLI simulator before starting the board to avoid duplicate weather polling.
+
+- The **Geographic** tab plots verified coordinates from METAR or AWC metadata. The map auto-fits; zoom, drag, or select a station by LED number. No guessed locations are drawn.
+- The **LED chain** tab shows every physical position in order, including legend LEDs, unused pixels and stations without coordinates.
+- LED colors, wind and thunder phases, scheduled brightness and estimated current are computed by the same pure Python functions used by physical hardware. The brightness checkbox toggles between full-visibility weather colors and the simulated limited LED output. The estimate is not a measured electrical load.
+- Select any airport for its observation time, category, wind, gust, coordinates and raw METAR. If a display is configured, the live screen preview uses the existing renderer. It shows the programmed pages and rotation but does not simulate electrical backlight or presence inputs.
+- The board reuses the preflight observations, then polls AWC once per configured refresh interval in the background. Browser viewers read this shared snapshot; they do not make separate weather requests. Browser disconnects and AWC failures are indicated independently. Stale/expired colors follow the core runtime.
+- The virtual board is local-only, stops when the setup server exits, and can be stopped or replaced from the browser. Reopen the setup wizard to run another check and start a board after server restart. This does not control a physical runtime or enable guest publishing.
+
+The bundled basemap is derived from Natural Earth's public-domain 1:110m land, international boundaries and administrative lines plus 1:50m lakes. See [basemap provenance](BASEMAP.md). It uses a local projected coordinate view, not an FAA sectional chart. The generic basemap is included offline; no external mapping account or tiles are required.
 
 ### Partial reports and alerts
 
@@ -135,14 +176,14 @@ The tests use the configured daytime brightness and enforce the same estimated c
 - Physical Pi 3B tests, exact OLED/TFT panel initialization, backlight/presence wiring and optical color verification.
 - Authenticated LAN management portal, functional live LED mapping/test controls, live configuration reload and a native installer/updater.
 - Sunrise/sunset schedules, OLED burn-in mitigation, persistent weather cache, TAF and MQTT.
-- UI/browser visual QA and dependency verification on Raspberry Pi OS.
+- Browser visual QA on Windows and Pi performance/physical dependency verification. Virtual geographic board and LED-chain simulation are implemented; custom chart upload/calibration and guest publication remain planned.
 
 ## Planned optional guest map
 
-The core METARMap application will remain independently usable without guest-map hosting, a chart image, or an external hosting account. The guest map is a future, opt-in feature, not part of the current alpha.
+The core METARMap application will remain independently usable without guest-map hosting, a chart image, or an external hosting account. The externally hosted guest map is a future, opt-in feature. The current local virtual board is the first step; it is explicitly applied from the token-protected loopback wizard and does not expose a public guest service.
 
 - **Initial and later setup:** disabled by default. The setup wizard will offer the guest-map option once implemented, and the same setting will be editable later in the administrator portal. Disabling it must leave the LED and display engine operational and stop guest access/publication. Local read-only hosting and optional external publication are separate choices; no public access is enabled automatically.
-- **Standard geographic map:** automatically position every configured station by its verified coordinates from station metadata (or a user-supplied correction). Fit the view to the configured stations. Use appropriately licensed geographic data with required attribution; choose the basemap implementation independently of any individual builder's chart. Unresolved coordinates are reported rather than guessed.
+- **Standard geographic map:** the local board now automatically positions recognized weather stations using available verified coordinates and fits the view to configured stations. Future work includes user-supplied coordinate corrections and publishing the optional guest view. Unresolved coordinates are reported rather than guessed.
 - **Custom chart image:** optionally upload a chart or photograph the builder is authorized to display, then calibrate the geographic image or place markers by LED position in a browser editor. Store normalized image coordinates so the markers stay aligned when the view scales. The physical LED sequence remains independent of map placement. Do not bundle an individual builder's chart image in the reusable core project unless redistribution is authorized.
 - **Live weather:** serve a limited, read-only snapshot from the same weather and LED engine, including station identifiers, timestamps, base colors, wind/thunder alert states and legend. Display stale/unavailable data honestly; no separate NOAA polling per guest. Include a clear supplemental-weather disclaimer.
 - **Access and hosting:** keep the setup/configuration interface private; guest-only service exposes no write operations, hardware controls, credentials or private configuration. External hosting, if chosen, receives only the published snapshot and chart assets expressly selected for sharing. An offline Pi is indicated with a last-update timestamp, not presented as live weather.

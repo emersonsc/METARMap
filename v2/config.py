@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 LEGEND_ITEMS = ("VFR", "MVFR", "IFR", "LIFR", "THUNDER", "WIND", "HIGH_WIND", "STALE", "UNKNOWN", "PARTIAL")
@@ -149,7 +149,10 @@ def validate(raw):
             boolean(w[key], key)
         for key in ("day", "night"):
             number(b[key], 0, 1, f"{key} brightness")
-        ZoneInfo(b["timezone"])
+        try:
+            ZoneInfo(b["timezone"])
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("Unknown time zone or missing time zone data. On Windows install tzdata.") from exc
         for key in ("day_start", "night_start"):
             if not re.fullmatch(r"\d{2}:\d{2}", b[key]):
                 raise ValueError("Brightness times must be HH:MM")

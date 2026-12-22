@@ -8,23 +8,101 @@ import hmac
 import json
 from pathlib import Path
 import secrets
+import threading
+import time
+from preflight import CHECK_TTL, fingerprint, inspect
+from virtual_board import VirtualBoard
 
 from config import DISPLAYS, LEGEND_ITEMS, defaults, import_airports, legend_positions, load, save, validate
 
 MAX_BODY = 256 * 1024
+
+class CheckJob:
+    def __init__(self, config):
+        self.signature = fingerprint(config)
+        self.id = secrets.token_hex(16)
+        self.lock = threading.Lock()
+        self.state = "running"
+        self.message = "Starting weather validation…"
+        self.result = None
+        self.thread = threading.Thread(target=self.run,args=(config,),daemon=True)
+        self.thread.start()
+
+    def progress(self, message):
+        with self.lock:
+            self.message = message
+
+    def run(self, config):
+        try:
+            result = inspect(config, self.progress)
+            with self.lock:
+                self.result = result
+                self.state = "complete"
+                self.message = "Weather validation complete."
+        except Exception as exc:
+            # This includes DNS/HTTP/JSON errors: no station is marked invalid.
+            with self.lock:
+                self.state = "failed"
+                self.message = f"Weather validation could not finish: {exc}"
+
+    def snapshot(self):
+        with self.lock:
+            return {"id":self.id,"state":self.state,"message":self.message,
+                    "report":self.result.report if self.result else None}
+
+    def verified(self, config, check_id, acknowledge):
+        with self.lock:
+            if self.state != "complete" or check_id != self.id or self.signature != fingerprint(config):
+                raise ValueError("Run the weather check again for these settings.")
+            report = self.result.report
+            if time.time()-report["checked_at"] > CHECK_TTL:
+                raise ValueError("Weather check has expired. Run it again.")
+            if not report["can_save"]:
+                raise ValueError("Correct the unrecognized station identifiers before saving.")
+            if report["requires_ack"] and acknowledge is not True:
+                raise ValueError("Acknowledge the weather warnings before saving.")
+            return self.result
+
 
 
 class SetupServer(HTTPServer):
     def __init__(self, port, config_path):
         self.config_path = Path(config_path)
         self.token = secrets.token_hex(32)
+        self.check_job = None
+        self.board = None
         super().__init__(("127.0.0.1", port), Handler)
+
+    def start_check(self, config):
+        if self.check_job is not None and self.check_job.snapshot()["state"] == "running":
+            if self.check_job.signature != fingerprint(config):
+                raise ValueError("Another weather check is running. Wait for it to finish.")
+            return self.check_job
+        self.check_job = CheckJob(config)
+        return self.check_job
+
+    def apply_board(self, config, checked):
+        new_board = VirtualBoard(config, checked)
+        if self.board is not None:
+            self.board.stop()
+        self.board = new_board
+
+    def server_close(self):
+        if self.board is not None:
+            self.board.stop()
+        super().server_close()
 
     def get_config(self):
         return load(self.config_path) if self.config_path.exists() else defaults()
 
 
 class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        # Avoid a stream of routine board polling messages in the terminal.
+        if self.path in ("/api/board/state", "/api/check/status", "/api/board/screen") and len(args)>1 and str(args[1])=="200":
+            return
+        super().log_message(format,*args)
+
     def response(self, status, payload, content_type="application/json"):
         body = json.dumps(payload, allow_nan=False).encode() if content_type == "application/json" else payload
         self.send_response(status)
@@ -48,6 +126,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/":
             self.response(200, Path(__file__).with_name("setup.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/board":
+            self.response(200, Path(__file__).with_name("board.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/basemap.json":
+            self.response(200, Path(__file__).with_name("basemap.json").read_bytes(), "application/geo+json")
         elif self.path == "/api/config":
             try:
                 self.response(200, {"config": self.server.get_config(), "token": self.server.token,
@@ -61,7 +143,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed_host() or not hmac.compare_digest(self.headers.get("X-Setup-Token", ""), self.server.token):
             self.response(403, {"error": "Invalid local setup session"})
             return
-        if self.path not in ("/api/validate", "/api/import", "/api/save", "/api/display-preview"):
+        if self.path not in ("/api/validate", "/api/import", "/api/save", "/api/display-preview", "/api/check/start", "/api/check/status", "/api/board/state", "/api/board/screen", "/api/board/stop"):
             self.response(404, {"error": "Not found"})
             return
         try:
@@ -69,7 +151,33 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= MAX_BODY or self.headers.get_content_type() != "application/json":
                 raise ValueError("Expected a JSON request within size limit")
             data = json.loads(self.rfile.read(size))
-            if self.path == "/api/import":
+            if self.path == "/api/check/start":
+                c = validate(data["config"])
+                self.response(200, self.server.start_check(c).snapshot())
+            elif self.path == "/api/check/status":
+                job = self.server.check_job
+                if job is None or data.get("id") != job.id:
+                    raise ValueError("Weather check not found.")
+                self.response(200, job.snapshot())
+            elif self.path.startswith("/api/board/"):
+                board = self.server.board
+                if self.path == "/api/board/stop":
+                    if board:
+                        board.stop()
+                        self.server.board = None
+                    self.response(200, {"stopped":True})
+                elif board is None:
+                    self.response(409, {"error":"No virtual board is running. Save and apply settings to start it."})
+                elif self.path == "/api/board/state":
+                    self.response(200, board.snapshot())
+                else:
+                    try:
+                        output = BytesIO()
+                        board.screen().save(output, format="PNG")
+                    except ImportError as exc:
+                        raise ValueError("Install Pillow to preview the screen.") from exc
+                    self.response(200, {"image":"data:image/png;base64,"+base64.b64encode(output.getvalue()).decode("ascii")})
+            elif self.path == "/api/import":
                 c = data["config"]
                 # Explicit import replaces existing assignments; validate against new geometry.
                 c["airports"] = {}
@@ -95,10 +203,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.response(200, {"image": "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")})
             else:
                 c = validate(data["config"])
+                applied = False
                 if self.path == "/api/save":
+                    job = self.server.check_job
+                    if job is None:
+                        raise ValueError("Run the weather check before saving.")
+                    checked = job.verified(c, data.get("check_id"), data.get("acknowledge"))
+                    if type(data.get("apply_board", False)) is not bool:
+                        raise ValueError("Invalid board option.")
                     save(self.server.config_path, c)
+                    if data.get("apply_board") is True:
+                        self.server.apply_board(c, checked)
+                        applied = True
                 self.response(200, {"legend": legend_positions(c), "airports": len(c["airports"]),
-                                    "saved": self.path == "/api/save"})
+                                    "saved": self.path == "/api/save", "board_applied":applied})
         except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
             self.response(400, {"error": str(exc)})
 
