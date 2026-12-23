@@ -261,11 +261,18 @@ class WeatherStore:
         with self._lock:
             return self._reports.copy()
 
+    def _status(self):
+        return {"last_success": self._last_success, "last_complete": self._last_complete,
+                "error": self._last_error, "failed_station_count": self._failed_station_count,
+                "partial": self._partial}
+
     def status(self):
         with self._lock:
-            return {"last_success": self._last_success, "last_complete": self._last_complete,
-                    "error": self._last_error, "failed_station_count": self._failed_station_count,
-                    "partial": self._partial}
+            return self._status()
+
+    def snapshot_status(self):
+        with self._lock:
+            return self._reports.copy(), self._status()
 
     def _merge(self, latest):
         for sid, obs in latest.items():

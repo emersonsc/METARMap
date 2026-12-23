@@ -128,6 +128,18 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <div class="fields" id="colorFields"></div>
 <small>Lightning: brief pulses of the selected thunder color; wind: selected blink/fade effect or high-wind color. You can disable either alert above.</small>
 <div class="notice" id="powerPreview"></div>
+<h3>Virtual guest map (optional)</h3>
+<p>Let visitors see the regional weather map and airport reports, without access to settings, LED controls or the physical screen.</p>
+<label><input id="guestEnabled" type="checkbox"> Enable read-only guest map</label>
+<div id="guestFields" hidden>
+<div class="fields">
+<label>Public map title<input id="guestTitle" maxlength="80" placeholder="Great Lakes METARMap"></label>
+<label>Guest web port<input id="guestPort" type="number" min="1024" max="65535"></label>
+<label>Guest access<select id="guestAccess"><option value="local">This computer only (or reverse proxy)</option><option value="lan">Trusted local network</option></select></label>
+</div>
+<div class="notice">Anyone who can reach the guest port can view the map. The setup portal remains private. No Internet publishing is automatic; do not port-forward the development HTTP listener.</div>
+</div>
+
 </section>
 <section data-step="5" hidden>
 <h2>Weather service check</h2>
@@ -144,8 +156,9 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <h2>Review and save</h2><p>Your checked settings can be saved on this computer. Apply to the virtual board to start or restart a hardware-free simulation; physical hardware is managed separately.</p>
 <div id="review"></div>
 <div id="reviewCheck" class="notice"></div>
-<div class="toolbar"><button id="validateButton" type="button">Validate configuration</button><button id="saveOnly" type="button">Save only</button><a href="/board" id="openBoard" hidden target="_blank" rel="noopener">Open virtual board</a></div>
-<small>The virtual board is local-only, not a publicly hosted guest map. It never starts or restarts the physical LED service.</small>
+<div class="toolbar"><button id="validateButton" type="button">Validate configuration</button><button id="saveOnly" type="button">Save only</button><a href="/board" id="openBoard" hidden target="_blank" rel="noopener">Open virtual board</a><a id="openGuest" hidden target="_blank" rel="noopener">Open guest map</a></div>
+<small id="guestReview"></small>
+<small>The simulator and optional guest service stop when the setup portal exits. It never starts or restarts the physical LED service.</small>
 </section>
 <div id="message" role="status" aria-live="polite"></div>
 <div class="actions"><button id="back">Back</button><button class="primary" id="next" disabled>Next</button></div>
@@ -177,6 +190,9 @@ function collect(){
   Object.assign(c.hardware,{led_count:num("count"),gpio:num("gpio"),order:val("order"),frequency_hz:num("frequency"),led_budget_amps:num("budget"),max_pixel_ma:num("maxma"),idle_pixel_ma:num("idlema")});
   c.legend={location:val("legendLocation"),items:[...legendOrder],positions:Object.fromEntries(legendOrder.map(i=>[i,Number(customPositions[i]||0)]))};
   c.airports=mapping();
+  // Metadata is derived from the completed weather check on save.
+  c.station_metadata={};
+  c.guest={enabled:checked("guestEnabled"),title:val("guestTitle").trim(),port:num("guestPort"),access:val("guestAccess")};
   Object.assign(c.display,{type:val("displayType"),rotation:num("rotation"),interval:num("interval"),mode:val("mode"),i2c_address:val("address"),spi_cs:num("cs"),dc:num("dc"),reset:num("reset"),airports:val("displayAirports").toUpperCase().split(/[,\s]+/).filter(Boolean)});
   const tft=c.display.type==="st7796", bl=tft&&checked("backlightControl");
   Object.assign(c.display,{spi_hz:num("spiHz"),tft_bgr:checked("tftBgr"),tft_invert:checked("tftInvert"),backlight_control:bl,backlight_gpio:num("backlightGpio"),backlight_active_high:val("backlightPolarity")==="high",screen_schedule:checked("screenSchedule"),screen_day:num("screenDay")/100,screen_night:num("screenNight")/100,screen_dim:num("screenDim")/100,sensor:bl?val("sensor"):"none",sensor_gpio:num("sensorGpio"),dim_after:num("dimAfter"),blank_after:num("blankAfter")});
@@ -253,6 +269,7 @@ function updateButtons(){
  if(!config)return;
  $("next").disabled=saving||((step===5||step===6)&&!checkReady());
  $("saveOnly").disabled=saving||!checkReady();
+ $("guestReview").textContent=checked("guestEnabled")?"Guest map enabled on port "+val("guestPort")+" ("+val("guestAccess")+" access). Save & apply starts a preview; restart the physical runtime to apply there.":"Guest map disabled.";
  $("reviewCheck").textContent=checkReady()?"Weather check passed. Settings are ready to save.":"Run or repeat the weather check and acknowledge any warnings before saving.";
 }
 function show(i){
@@ -314,12 +331,17 @@ async function validate(save=false,apply=false){
  saving=save;updateButtons();
  try{
   const result=await post(save?"save":"validate",{config:collect(),check_id:checkResult?.id,acknowledge:checked("ackWeather"),apply_board:apply});
-  if(result.board_applied){$("openBoard").hidden=false;status("Saved and applied to the virtual board. Use Open virtual board to view live weather. No physical hardware was changed.")}
+  if(result.board_applied){
+   $("openBoard").hidden=false;$("openGuest").hidden=!result.guest_url;
+   if(result.guest_url)$("openGuest").href=result.guest_url;
+   status(result.guest_error?"Saved and applied to virtual board. "+result.guest_error:"Saved and applied to the virtual board."+(result.guest_url?" Guest map is running.":"")+" No physical hardware was changed.",!!result.guest_error);
+  }
   else status(save?"Configuration saved. The virtual board and physical runtime were not restarted.":"Configuration is valid.");
  }catch(e){status(e.message,true)}
  finally{saving=false;updateButtons()}
 }
 function loadForm(){
+ set("guestTitle",config.guest.title);set("guestPort",config.guest.port);set("guestAccess",config.guest.access);check("guestEnabled",config.guest.enabled);$("guestFields").hidden=!config.guest.enabled;
  const h=config.hardware,d=config.display,w=config.weather,b=config.brightness;
  for(const [id,v] of Object.entries({count:h.led_count,gpio:h.gpio,order:h.order,frequency:h.frequency_hz,legendLocation:config.legend.location,displayType:d.type,rotation:d.rotation,interval:d.interval,mode:d.mode,address:d.i2c_address,cs:d.spi_cs,dc:d.dc,reset:d.reset,displayAirports:d.airports.join(", "),spiHz:d.spi_hz,backlightGpio:d.backlight_gpio,backlightPolarity:d.backlight_active_high?"high":"low",screenDay:d.screen_day*100,screenNight:d.screen_night*100,screenDim:d.screen_dim*100,sensor:d.sensor,sensorGpio:d.sensor_gpio,dimAfter:d.dim_after,blankAfter:d.blank_after,day:b.day*100,night:b.night*100,dayStart:b.day_start,nightStart:b.night_start,timezone:b.timezone,budget:h.led_budget_amps,maxma:h.max_pixel_ma,idlema:h.idle_pixel_ma,refresh:w.refresh_seconds,stale:w.stale_minutes,expire:w.expire_minutes,wind:w.wind_knots,highwind:w.high_wind_knots,effect:w.wind_effect,phaseSeconds:w.phase_seconds}))set(id,v);
  for(const [id,v] of Object.entries({windEnabled:w.wind_animation,thunderEnabled:w.thunder_animation,gustAlways:w.gust_always,tftBgr:d.tft_bgr,tftInvert:d.tft_invert,backlightControl:d.backlight_control,screenSchedule:d.screen_schedule}))check(id,v);
@@ -335,6 +357,7 @@ async function init(){
 }
 $("next").onclick=()=>step===steps.length-1?validate(true,true):show(step+1);
 $("back").onclick=()=>show(Math.max(0,step-1));$("validateButton").onclick=()=>validate(false);$("saveOnly").onclick=()=>validate(true,false);$("checkWeather").onclick=runCheck;$("editAirports").onclick=()=>show(3);$("ackWeather").onchange=updateButtons;$("checkFilter").onchange=renderCheck;document.addEventListener("input",()=>{if(config)updateButtons()});
+$("guestEnabled").onchange=()=>{$("guestFields").hidden=!checked("guestEnabled");updateButtons()};
 $("legendLocation").onchange=drawLegend;$("count").onchange=drawLegend;$("displayType").onchange=()=>{if(val("displayType")==="st7796"){set("rotation",90);set("mode","rotate")}displayProfile()};$("backlightControl").onchange=displayProfile;$("sensor").onchange=displayProfile;$("rotation").onchange=()=>{$("screenPreview").hidden=true};$("previewPage").onchange=$("previewStation").onchange=()=>{$("screenPreview").hidden=true};$("renderPreview").onclick=renderPreview;$("assignments").oninput=preview;
 ["day","night","budget","maxma","idlema"].forEach(id=>$(id).oninput=preview);
 $("airportFile").onchange=async()=>{const f=$("airportFile").files[0];if(f){if(f.size>200000){status("Airport file is too large",true);return}set("importText",await f.text())}};

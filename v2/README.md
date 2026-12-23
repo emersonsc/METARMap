@@ -13,6 +13,7 @@ A modernization of [Sarah Rueker's original METARMap](https://github.com/prueker
 - Selectable SSD1306, SSD1309 and SSD1351 OLED drivers via luma.oled; experimental ST7796 SPI TFT driver with five high-resolution layouts, optional managed backlight and digital presence sensing. Screen failures are isolated from the LEDs. Raw/decoded display pages and airport subset selection.
 - Required setup weather preflight, including station/airport metadata checks and explicit acknowledgment of missing/stale/partial observations.
 - Local virtual board: geographic coordinates, bundled lightweight geographic basemap, LED-chain view, live external display preview and shared weather/current-limiting renderer.
+- Optional read-only guest map, sharing the active weather store without exposing the setup portal.
 - CLI simulation, individual LED and full-chain color tests; sample systemd unit.
 
 ## Try the setup wizard without hardware
@@ -40,7 +41,7 @@ Browse to http://localhost:8080 on your computer. Do not expose the development 
 2. Choose your legend location and indicators. For the 174-airport Great Lakes example with 181 LEDs and seven indicators at the end, LEDs 175–181 are reserved.
 3. Select the screen, orientation and bus settings, or none.
 4. Enter one mapping per line, for example `1, KCAD`. Alternatively, paste the old `airports` file (one station or NULL per line) and import. Import replaces the assignments, preserves NULL gaps and skips reserved legend positions. Editing the legend will not move existing airport assignments; correct any conflicts before saving.
-5. Configure brightness, thresholds and the LED current budget.
+5. Configure brightness, thresholds and the LED current budget. In the same step, optionally enable the read-only guest map and choose its title, port and access scope.
 6. Run the weather service check. Resolve codes not recognized by AWC. Review and acknowledge warnings about recognized stations with partial, stale, expired or unavailable observations.
 7. Choose **Save only** or **Save & apply to virtual board**.
 
@@ -79,7 +80,7 @@ Open http://127.0.0.1:8080 and complete the weather check. Select **Save & apply
 - LED colors, wind and thunder phases, scheduled brightness and estimated current are computed by the same pure Python functions used by physical hardware. The brightness checkbox toggles between full-visibility weather colors and the simulated limited LED output. The estimate is not a measured electrical load.
 - Select any airport for its observation time, category, wind, gust, coordinates and raw METAR. If a display is configured, the live screen preview uses the existing renderer. It shows the programmed pages and rotation but does not simulate electrical backlight or presence inputs.
 - The board reuses the preflight observations, then polls AWC once per configured refresh interval in the background. Each METAR request allows a 30-second socket timeout. A failed batch does not discard results from successful batches; unrefreshed stations retain their most recent usable report and become stale/expired using the existing observation-age thresholds. A failed refresh retries after 60 seconds, backs off on repeated failures, and respects HTTP rate-limit responses and Retry-After. Logs identify rejected station IDs and reasons where available; an invalid observation timestamp is never replaced with the current time. Browser viewers read this shared snapshot; they do not make separate weather requests. Browser disconnects and AWC failures are indicated independently. Stale/expired colors follow the core runtime.
-- The virtual board is local-only, stops when the setup server exits, and can be stopped or replaced from the browser. Reopen the setup wizard to run another check and start a board after server restart. This does not control a physical runtime or enable guest publishing.
+- The virtual board is local-only, stops when the setup server exits, and can be stopped or replaced from the browser. Reopen the setup wizard to run another check and start a board after server restart. This does not control a physical runtime. If enabled in Settings, a separate guest web listener shares the simulator’s weather cache.
 
 The bundled basemap is derived from Natural Earth's public-domain 1:110m land, international boundaries and administrative lines plus 1:50m lakes. See [basemap provenance](BASEMAP.md). It uses a local projected coordinate view, not an FAA sectional chart. The generic basemap is included offline; no external mapping account or tiles are required.
 
@@ -176,18 +177,38 @@ The tests use the configured daytime brightness and enforce the same estimated c
 - Physical Pi 3B tests, exact OLED/TFT panel initialization, backlight/presence wiring and optical color verification.
 - Authenticated LAN management portal, functional live LED mapping/test controls, live configuration reload and a native installer/updater.
 - Sunrise/sunset schedules, OLED burn-in mitigation, persistent weather cache, TAF and MQTT.
-- Browser visual QA on Windows and Pi performance/physical dependency verification. Virtual geographic board and LED-chain simulation are implemented; custom chart upload/calibration and guest publication remain planned.
+- Browser visual QA on Windows and Pi performance/physical dependency verification. Virtual geographic board, LED-chain simulation, and local/trusted-LAN guest hosting are implemented; custom chart upload/calibration and external publication remain planned.
 
-## Planned optional guest map
+## Optional read-only guest map
 
-The core METARMap application will remain independently usable without guest-map hosting, a chart image, or an external hosting account. The externally hosted guest map is a future, opt-in feature. The current local virtual board is the first step; it is explicitly applied from the token-protected loopback wizard and does not expose a public guest service.
+The core app is fully usable without guest hosting, a custom chart or an external hosting account. The guest map is **off by default**, including when loading existing configuration files.
 
-- **Initial and later setup:** disabled by default. The setup wizard will offer the guest-map option once implemented, and the same setting will be editable later in the administrator portal. Disabling it must leave the LED and display engine operational and stop guest access/publication. Local read-only hosting and optional external publication are separate choices; no public access is enabled automatically.
-- **Standard geographic map:** the local board now automatically positions recognized weather stations using available verified coordinates and fits the view to configured stations. Future work includes user-supplied coordinate corrections and publishing the optional guest view. Unresolved coordinates are reported rather than guessed.
-- **Custom chart image:** optionally upload a chart or photograph the builder is authorized to display, then calibrate the geographic image or place markers by LED position in a browser editor. Store normalized image coordinates so the markers stay aligned when the view scales. The physical LED sequence remains independent of map placement. Do not bundle an individual builder's chart image in the reusable core project unless redistribution is authorized.
-- **Live weather:** serve a limited, read-only snapshot from the same weather and LED engine, including station identifiers, timestamps, base colors, wind/thunder alert states and legend. Display stale/unavailable data honestly; no separate NOAA polling per guest. Include a clear supplemental-weather disclaimer.
-- **Access and hosting:** keep the setup/configuration interface private; guest-only service exposes no write operations, hardware controls, credentials or private configuration. External hosting, if chosen, receives only the published snapshot and chart assets expressly selected for sharing. An offline Pi is indicated with a last-update timestamp, not presented as live weather.
+### Enable and test
 
-Acceptance: run the core app with hosting disabled; enable and disable later without moving airport or legend assignments; confirm a new installation can render the geographic map without a custom image; confirm resizing preserves markers on an uploaded image; verify guest access cannot mutate settings or operate hardware; verify both modes use the same source weather state.
+1. In the wizard, go to **Weather & power** → **Virtual guest map (optional)**.
+2. Enable the guest map, choose a title and leave the port at 8081 (or select an unused port).
+3. Leave **This computer only** selected for initial testing. Choose **Trusted local network** only if you want other devices on your LAN to see the map.
+4. Complete the weather check, then select **Save & apply to virtual board** and **Open guest map**. Or open http://127.0.0.1:8081 on the computer running the wizard.
+5. For a LAN-enabled map, other devices can open `http://PI_OR_PC_LAN_IP:8081/` (using the actual address and configured port). A host firewall may block access.
+
+On Windows, this uses the same hardware-free simulator and cached weather as the local virtual board. On the Pi, the ordinary LED runtime (`metarmap.py`) hosts the guest view using its own active weather store. It does not need the setup portal running. Stop the simulator before starting the physical runtime with the same guest port; otherwise the guest listener cannot bind. A port conflict is logged/reported without stopping the LED runtime.
+
+To change or disable it, edit the same setting in the wizard. Save & apply updates the simulator and its guest listener; save only changes the file. Restart the physical runtime to apply saved changes there. Stopping the virtual board or its portal stops its guest listener too.
+
+### What visitors can see
+
+- Automatically fitted geographic map with drag, zoom, fit, station search, category counts and filters.
+- Current LED base colors and configured wind/thunder animation patterns, using the same pure renderer as the physical map. The guest view displays full colors rather than replicating physical dimming or current limiting. A visitor can pause animations; reduced-motion preference is respected initially.
+- A station's reported wind and gusts, visibility, temperature, dewpoint, clouds, altimeter, report time and raw METAR (when available). Missing values and stale/unavailable categories are labeled rather than invented.
+- Verified locations remembered from wizard validation, including stations without current METARs. Unlocated stations remain searchable but are not plotted at invented coordinates. Coordinates from subsequent reports update the map.
+- An explicit weather-service health indicator and last complete retrieval time; the browser labels a lost guest connection and stops animations. Each guest polls the same shared snapshot, not AWC directly.
+
+### Access boundary
+
+The guest listener uses a separate port and serves only a fixed set of static assets and a limited read-only station snapshot. It provides no configuration, setup token, GPIO controls, physical LED assignments, screen controls, private logs, or arbitrary filesystem routes. The setup wizard remains bound to loopback. Local access is the default; LAN mode listens on all IPv4 interfaces without authentication. Anyone who can reach the enabled guest service can view the configured station list and weather. The lightweight HTTP server is a **development/local-network service**, not a hardened Internet-facing server. Do not port-forward it directly. External publishing (including a deployment with an HTTPS reverse proxy, access controls as appropriate, and resource limits) is a separate future deployment step. Never tunnel the setup port.
+
+### Planned chart customization
+
+The bundled Natural Earth map is generic and works without a chart. Future work includes upload of an authorized chart/photo, image calibration or manual marker placement by normalized coordinates, and optional external publishing without bundling a builder's personal chart. This keeps the reusable baseline independent of any specific print.
 
 MIT license: see the original repository's LICENSE.

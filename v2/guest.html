@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>METARMap · Guest map</title>
+<link rel="stylesheet" href="/guest.css">
+<script src="/guest.js" defer></script>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><span class="mark" aria-hidden="true">✦</span><div><h1 id="title">METARMap</h1><p>Live aviation weather map</p></div></div>
+<div id="health" class="health" role="status"><span id="healthText">Connecting…</span><small id="lastRefresh"></small></div>
+</header>
+<section class="overview" aria-label="Regional weather summary">
+<div class="total"><strong id="total">—</strong><span>Stations</span></div>
+<div id="categories" class="categories"></div>
+</section>
+<div class="layout">
+<section class="panel map-panel">
+<div class="panel-head"><div><h2>Weather map</h2><p id="filterText">All mapped stations</p></div><label class="toggle"><input id="animate" type="checkbox"> Animate alerts</label></div>
+<div id="map" class="map">
+<canvas id="base" aria-hidden="true"></canvas>
+<canvas id="markers" aria-label="Geographic weather map. Select stations from the searchable list or by clicking on a marker."></canvas>
+<div class="controls"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="fit">Fit</button></div>
+<div id="mapMessage" class="map-message" hidden></div>
+</div>
+<div class="map-footer"><span id="mapCaption">Loading geographic reference…</span><span id="alertsLegend"></span></div>
+</section>
+<aside class="side">
+<section class="panel station-panel">
+<div class="panel-head"><div><h2>Airports &amp; stations</h2><p id="matchCount">Loading stations…</p></div><button id="clear" hidden>Clear filter</button></div>
+<div class="search"><label for="search" class="sr">Search airport code or name</label><input id="search" type="search" placeholder="Search code or airport name" autocomplete="off"></div>
+<div id="stationList" class="station-list" aria-label="Weather stations"></div>
+</section>
+<section class="panel details-panel"><div class="panel-head"><h2>Station weather</h2><span class="muted" id="detailTime"></span></div>
+<div class="detail" id="detail"><p class="muted">Select a station to view its latest report.</p></div></section>
+</aside>
+</div>
+<footer>Supplemental weather visualization only. Not for navigation or flight planning. Weather: NOAA Aviation Weather Center · Geographic reference: Natural Earth. Displayed colors reflect configured flight categories; lightning animation indicates reported thunder, not live lightning detection.</footer>
+</main>
+</body>
+</html>

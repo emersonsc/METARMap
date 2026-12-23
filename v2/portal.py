@@ -12,6 +12,7 @@ import threading
 import time
 from preflight import CHECK_TTL, fingerprint, inspect
 from virtual_board import VirtualBoard
+from guest import start_guest
 
 from config import DISPLAYS, LEGEND_ITEMS, defaults, import_airports, legend_positions, load, save, validate
 
@@ -71,6 +72,7 @@ class SetupServer(HTTPServer):
         self.token = secrets.token_hex(32)
         self.check_job = None
         self.board = None
+        self.guest = None
         super().__init__(("127.0.0.1", port), Handler)
 
     def start_check(self, config):
@@ -83,13 +85,25 @@ class SetupServer(HTTPServer):
 
     def apply_board(self, config, checked):
         new_board = VirtualBoard(config, checked)
+        self.stop_board()
+        self.board = new_board
+        try:
+            self.guest = start_guest(config, new_board.store)
+        except OSError as exc:
+            # A guest port conflict must not prevent the LED simulator running.
+            return None, f"Guest map could not start: {exc}"
+        return self.guest.url if self.guest else None, None
+
+    def stop_board(self):
+        if self.guest is not None:
+            self.guest.close()
+            self.guest = None
         if self.board is not None:
             self.board.stop()
-        self.board = new_board
+            self.board = None
 
     def server_close(self):
-        if self.board is not None:
-            self.board.stop()
+        self.stop_board()
         super().server_close()
 
     def get_config(self):
@@ -162,9 +176,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path.startswith("/api/board/"):
                 board = self.server.board
                 if self.path == "/api/board/stop":
-                    if board:
-                        board.stop()
-                        self.server.board = None
+                    self.server.stop_board()
                     self.response(200, {"stopped":True})
                 elif board is None:
                     self.response(409, {"error":"No virtual board is running. Save and apply settings to start it."})
@@ -204,6 +216,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 c = validate(data["config"])
                 applied = False
+                guest_url = guest_error = None
                 if self.path == "/api/save":
                     job = self.server.check_job
                     if job is None:
@@ -211,12 +224,19 @@ class Handler(BaseHTTPRequestHandler):
                     checked = job.verified(c, data.get("check_id"), data.get("acknowledge"))
                     if type(data.get("apply_board", False)) is not bool:
                         raise ValueError("Invalid board option.")
-                    save(self.server.config_path, c)
+                    # Persist verified location metadata, including recognized
+                    # stations without current reports, for guest map restarts.
+                    c["station_metadata"] = {
+                        e["code"]: {"name": e["name"], "location": checked.locations.get(e["code"])}
+                        for e in checked.report["entries"]
+                    }
+                    c = save(self.server.config_path, c)
                     if data.get("apply_board") is True:
-                        self.server.apply_board(c, checked)
+                        guest_url, guest_error = self.server.apply_board(c, checked)
                         applied = True
                 self.response(200, {"legend": legend_positions(c), "airports": len(c["airports"]),
-                                    "saved": self.path == "/api/save", "board_applied":applied})
+                                    "saved": self.path == "/api/save", "board_applied":applied,
+                                    "guest_url": guest_url, "guest_error": guest_error})
         except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
             self.response(400, {"error": str(exc)})
 

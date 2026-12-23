@@ -8,6 +8,7 @@ import threading
 import time
 
 from config import load
+from guest import start_guest
 from display import run_display
 from led import OFF, Simulated, WS281x, brightness, frame, limit_frame
 from weather import WeatherStore
@@ -21,6 +22,7 @@ def run(config, simulate, test_led=None, test_colors=False):
         signal.signal(sig, lambda *_: stop.set())
     output = (Simulated if simulate else WS281x)(config)
     count = config["hardware"]["led_count"]
+    guest = None
     try:
         if test_led is not None or test_colors:
             positions = [test_led - 1] if test_led is not None else range(count)
@@ -40,6 +42,12 @@ def run(config, simulate, test_led=None, test_colors=False):
             LOG.warning("No airports mapped. Open the setup portal before expecting weather LEDs.")
         threading.Thread(target=store.run, args=(ids, config["weather"]["refresh_seconds"], stop),
                          name="weather", daemon=True).start()
+        try:
+            guest = start_guest(config, store)
+            if guest:
+                LOG.info("Read-only guest map at %s (%s access)", guest.url, config["guest"]["access"])
+        except OSError as exc:
+            LOG.warning("Guest map could not start; LED runtime continues: %s", exc)
         display_thread = None
         if not simulate and config["display"]["type"] != "none":
             display_thread = threading.Thread(target=run_display, args=(config, store, stop),
@@ -60,6 +68,8 @@ def run(config, simulate, test_led=None, test_colors=False):
     finally:
         stop.set()
         output.close()
+        if guest:
+            guest.close()
         if "display_thread" in locals() and display_thread is not None:
             display_thread.join(timeout=5)
 

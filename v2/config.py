@@ -30,6 +30,8 @@ DISPLAYS = {
 
 DISPLAY_MODES = ("decoded", "raw", "both", "summary", "alerts", "status", "rotate")
 TFT_MODES = ("decoded", "raw", "summary", "alerts", "status")
+GUEST_DEFAULTS = {"enabled": False, "title": "METARMap", "access": "local", "port": 8081}
+
 DISPLAY_DEFAULTS = {
     "spi_hz": 16000000, "tft_bgr": True, "tft_invert": True,
     "backlight_control": False, "backlight_gpio": 17, "backlight_active_high": True,
@@ -56,6 +58,8 @@ def defaults():
                     "spi_cs": 0, "dc": 25, "reset": 24, "mode": "decoded", "airports": [],
                     **deepcopy(DISPLAY_DEFAULTS)},
         "colors": deepcopy(PALETTE),
+        "guest": deepcopy(GUEST_DEFAULTS),
+        "station_metadata": {},
     }
 
 
@@ -138,6 +142,37 @@ def validate(raw):
                 raise ValueError(f"Airport LED {pos} overlaps the legend")
             normalized[str(pos)] = station(code)
         c["airports"] = normalized
+        # Older configurations remain private by default. Only exact mapped
+        # station metadata is retained, e.g. for stations without recent METARs.
+        g = c.setdefault("guest", {})
+        if not isinstance(g, dict):
+            raise ValueError("Guest settings must be an object")
+        for key, value in GUEST_DEFAULTS.items():
+            g.setdefault(key, value)
+        boolean(g["enabled"], "Guest map enabled")
+        choice(g["access"], ("local", "lan"), "Guest map access")
+        integer(g["port"], 1024, 65535, "Guest map port")
+        if not isinstance(g["title"], str) or not 1 <= len(g["title"].strip()) <= 80:
+            raise ValueError("Guest map title must contain 1–80 characters")
+        g["title"] = g["title"].strip()
+        c["guest"] = {key:g[key] for key in GUEST_DEFAULTS}
+        meta = c.get("station_metadata", {})
+        if not isinstance(meta, dict):
+            raise ValueError("Station metadata must be an object")
+        cleaned = {}
+        for code in set(normalized.values()):
+            entry = meta.get(code)
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name")
+            loc = entry.get("location")
+            result = {"name": name[:160] if isinstance(name, str) and name else code}
+            if (isinstance(loc, list) and len(loc) == 2
+                    and all(type(x) in (int, float) and math.isfinite(x) for x in loc)
+                    and -90 <= loc[0] <= 90 and -180 <= loc[1] <= 180):
+                result["location"] = loc
+            cleaned[code] = result
+        c["station_metadata"] = cleaned
         integer(w["refresh_seconds"], 60, 3600, "Weather refresh")
         integer(w["stale_minutes"], 1, 1440, "Stale threshold")
         integer(w["expire_minutes"], w["stale_minutes"] + 1, 2880, "Expiration threshold")
