@@ -48,7 +48,7 @@ Use `config.json` only after saving through the portal. The [Great Lakes example
 
 ### Weather service check
 
-The wizard requests current official METARs in groups of up to 100 IDs, searches up to 24 hours of available history for missing reports in smaller groups, and checks exact identifiers in AWC's station and airport information if reports or coordinates are missing. HTTP 204 means no matching data, not a network error or an invalid code. HTTP errors, unexpected response shapes, DNS errors and timeouts prevent completing the check. The check runs in the background so the browser remains responsive. It may take longer for very large lists or widespread station outages.
+The wizard requests current official METARs in groups of up to 100 IDs, searches up to 24 hours of available history for missing reports in smaller groups, and checks exact identifiers in AWC's station and airport information if reports or coordinates are missing. HTTP 204 means no matching data, not a network error or an invalid code. Transient HTTP 408/500/502/503/504 errors and connection/read failures retry only the failed request, up to two additional attempts (normally after 2 and 5 seconds), retaining completed batches. Progress is displayed in the wizard. Server Retry-After delays up to 30 seconds are respected; longer delays ask the user to retry later. Rate limits, other non-retryable errors, unexpected response shapes and exhausted retries prevent completing the check; an HTTP or network failure is never treated as an invalid airport code. The check runs in the background so the browser remains responsive. It may take longer for very large lists or widespread station outages.
 
 | Result | Meaning | Save behavior |
 | --- | --- | --- |
