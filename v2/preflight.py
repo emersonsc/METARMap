@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
-from weather import API, parse, numeric, category
+from weather import API, REQUEST_TIMEOUT, parse, numeric, category
 
 METADATA = "https://aviationweather.gov/api/data/"
 HISTORY_HOURS = 24
@@ -39,7 +39,7 @@ class AWC:
                           headers={"User-Agent": "METARMap-v2/0.2 setup validation", "Accept": "application/json"})
         self.last_request = time.monotonic()
         try:
-            with urlopen(request, timeout=15) as response:
+            with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
                 result = [] if response.status == 204 else json.load(response)
         except HTTPError as exc:
             # An HTTP error is not evidence of an invalid airport.

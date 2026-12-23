@@ -229,7 +229,10 @@ async function poll(){
   if(coords!==fitKey){fitKey=coords;fitStations();drawBase()}
   $("statAirports").textContent=Object.keys(state.stations).length;$("statLeds").textContent=state.count;
   updateLegend();updateDetail();forceFrame=true;
-  setStatus(state.weather.error?"AWC update failed — using last observations: "+state.weather.error:"Weather service connected · Virtual board active",!!state.weather.error,"Last successful retrieval: "+dateText(state.weather.last_success));
+  const health=state.weather;
+  const message=health.error?(health.partial?"AWC partial update — successful batches applied; remaining stations retain last observations: ":"AWC update failed — using last observations: ")+health.error:"Weather service connected · Virtual board active";
+  const timing=health.error?"Last successful batch: "+dateText(health.last_success)+" · Last complete retrieval: "+dateText(health.last_complete):"Last complete retrieval: "+dateText(health.last_complete??health.last_success);
+  setStatus(message,!!health.error,timing);
   await updateScreen();
  }catch(e){connected=false;setStatus(e.message,true);if(e.code===409){state=null;boardKey="";$("empty").hidden=false;$("dashboard").hidden=true;$("stop").disabled=true}}
  finally{setTimeout(poll,2000)}
