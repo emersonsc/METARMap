@@ -113,8 +113,13 @@ class SetupServer(HTTPServer):
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         # Avoid a stream of routine board polling messages in the terminal.
-        if self.path in ("/api/board/state", "/api/check/status", "/api/board/screen") and len(args)>1 and str(args[1])=="200":
-            return
+        if len(args)>1:
+            status = str(args[1])
+            if self.path in ("/api/board/state", "/api/check/status", "/api/board/screen") and status == "200":
+                return
+            # No board after a portal restart is an expected idle state.
+            if self.path in ("/api/board/state", "/api/board/screen") and status == "409":
+                return
         super().log_message(format,*args)
 
     def response(self, status, payload, content_type="application/json"):
@@ -144,6 +149,10 @@ class Handler(BaseHTTPRequestHandler):
             self.response(200, Path(__file__).with_name("board.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/basemap.json":
             self.response(200, Path(__file__).with_name("basemap.json").read_bytes(), "application/geo+json")
+        elif self.path == "/portal_session.js":
+            self.response(200, Path(__file__).with_name("portal_session.js").read_bytes(), "text/javascript; charset=utf-8")
+        elif self.path == "/api/session":
+            self.response(200, {"token": self.server.token})
         elif self.path == "/api/config":
             try:
                 self.response(200, {"config": self.server.get_config(), "token": self.server.token,
@@ -154,8 +163,12 @@ class Handler(BaseHTTPRequestHandler):
             self.response(404, {"error": "Not found"})
 
     def do_POST(self):
-        if not self.allowed_host() or not hmac.compare_digest(self.headers.get("X-Setup-Token", ""), self.server.token):
-            self.response(403, {"error": "Invalid local setup session"})
+        if not self.allowed_host():
+            self.response(403, {"error": "Local host only", "code": "invalid_host"})
+            return
+        if not hmac.compare_digest(self.headers.get("X-Setup-Token", ""), self.server.token):
+            self.response(403, {"error": "The local setup session has expired. Reconnect to the portal.",
+                                "code": "session_expired"})
             return
         if self.path not in ("/api/validate", "/api/import", "/api/save", "/api/display-preview", "/api/check/start", "/api/check/status", "/api/board/state", "/api/board/screen", "/api/board/stop"):
             self.response(404, {"error": "Not found"})

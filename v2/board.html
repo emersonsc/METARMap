@@ -29,11 +29,14 @@ button,select{font:inherit;color:inherit;background:#20333e;border:1px solid #52
 </aside></div></div>
 <footer>Supplemental visualization only — not for navigation or flight planning. Colors and animations use METAR reports, not live lightning detection. Geographic basemap is not an aeronautical sectional.</footer>
 </main>
+<script src="/portal_session.js"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
 const labels={VFR:"VFR",MVFR:"MVFR",IFR:"IFR",LIFR:"LIFR",PARTIAL:"Partial",STALE:"Stale",UNKNOWN:"No data",THUNDER:"Thunder/lightning",WIND:"Wind",HIGH_WIND:"High wind"};
-let token,geometry,state,selected="",boardKey="",mapKey="",fitKey="",syncTime=0,connected=false,forceFrame=true,prevFrame=-1,screenDue=0,zoom=1,centerLat=0,centerLon=0,bounds=null,points=[],drag=null,basemapFailed=false;
+let geometry,state,selected="",boardKey="",mapKey="",fitKey="",syncTime=0,connected=false,forceFrame=true,prevFrame=-1,screenDue=0,zoom=1,centerLat=0,centerLon=0,bounds=null,points=[],drag=null,basemapFailed=false;
+const session=new PortalSession();
+let pollTimer=null,pollBusy=false,failures=0;
 const base=$("base"), overlay=$("markers"), bctx=base.getContext("2d"),ctx=overlay.getContext("2d");
 const rgb=c=>"rgb("+c.join(",")+")";
 const wrap=(lon,around)=>around+((lon-around+180)%360+360)%360-180;
@@ -43,9 +46,7 @@ function setStatus(message,error=false,extra=""){
  if(extra){const time=document.createElement("small");time.textContent=extra;root.append(time)}
 }
 async function post(route,data={}){
- const response=await fetch("/api/"+route,{method:"POST",headers:{"Content-Type":"application/json","X-Setup-Token":token},body:JSON.stringify(data)});
- const result=await response.json();
- if(!response.ok){const error=Error(result.error||"Request failed");error.code=response.status;throw error}return result;
+ return session.post(route,data);
 }
 function dateText(epoch){return epoch?new Date(epoch*1000).toISOString().replace("T"," ").slice(0,16)+" UTC":"None"}
 function buildBoard(){
@@ -218,10 +219,21 @@ async function updateScreen(){
  try{const image=await post("board/screen");$("screen").src=image.image;$("screen").hidden=false;$("screenMessage").hidden=true}
  catch(e){$("screen").hidden=true;$("screenMessage").hidden=false;$("screenMessage").textContent=e.message}
 }
+function schedulePoll(delay){
+ clearTimeout(pollTimer);
+ if(!document.hidden)pollTimer=setTimeout(poll,delay);
+}
+document.addEventListener("visibilitychange",()=>{
+ if(document.hidden)clearTimeout(pollTimer);
+ else if(!pollBusy)schedulePoll(0);
+});
 async function poll(){
+ if(document.hidden||pollBusy)return;
+ pollBusy=true;
+ let delay=2000;
  try{
   const next=await post("board/state");
-  state=next;syncTime=performance.now();connected=true;
+  state=next;syncTime=performance.now();connected=true;failures=0;
   $("dashboard").hidden=false;$("empty").hidden=true;$("stop").disabled=false;
   const key=JSON.stringify([state.id,state.airports,state.legend,state.count,state.display_type]);
   const coords=JSON.stringify(Object.entries(state.stations).map(([id,s])=>[id,s.location]));
@@ -234,12 +246,21 @@ async function poll(){
   const timing=health.error?"Last successful batch: "+dateText(health.last_success)+" · Last complete retrieval: "+dateText(health.last_complete):"Last complete retrieval: "+dateText(health.last_complete??health.last_success);
   setStatus(message,!!health.error,timing);
   await updateScreen();
- }catch(e){connected=false;setStatus(e.message,true);if(e.code===409){state=null;boardKey="";$("empty").hidden=false;$("dashboard").hidden=true;$("stop").disabled=true}}
- finally{setTimeout(poll,2000)}
+ }catch(e){
+  connected=false;$("stop").disabled=true;
+  if(e.code===409){
+   // The previous simulator was not persisted across a process restart.
+   failures=0;delay=5000;state=null;boardKey="";$("empty").hidden=false;$("dashboard").hidden=true;
+   setStatus("No virtual board is running. Open the setup wizard to apply settings.");
+  }else{
+   delay=Math.min(60000,5000*2**Math.min(failures++,4));
+   setStatus(e.code===403?"Local session authorization failed. Reconnecting; refresh the page if this continues.":"Local portal unavailable. Reconnecting…",true,
+    "Next attempt in "+(delay/1000)+"s");
+  }
+ }finally{pollBusy=false;schedulePoll(delay)}
 }
 async function init(){
  try{
-  const r=await fetch("/api/config");const data=await r.json();if(!r.ok)throw Error(data.error);token=data.token;
   fetch("/basemap.json").then(r=>{if(!r.ok)throw Error("Basemap unavailable");return r.json()}).then(d=>{geometry=d;drawBase()}).catch(()=>{basemapFailed=true;drawBase()});
   setInterval(animate,50);await poll();
  }catch(e){setStatus(e.message,true)}

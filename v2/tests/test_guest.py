@@ -100,7 +100,7 @@ class GuestTests(unittest.TestCase):
                     self.assertEqual(r.status, 200)
                     self.assertTrue(r.read())
                     self.assertIn("frame-ancestors 'none'", r.headers["Content-Security-Policy"])
-            for path in ("api/config", "board", "config.json", "api/board/state",
+            for path in ("api/config", "api/session", "portal_session.js", "board", "config.json", "api/board/state",
                          "api/check/status", "../portal.py", "api/state?secret=1"):
                 with self.assertRaises(HTTPError) as cm:
                     urlopen(server.url+path, timeout=3)

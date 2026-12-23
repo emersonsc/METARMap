@@ -163,11 +163,13 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <div id="message" role="status" aria-live="polite"></div>
 <div class="actions"><button id="back">Back</button><button class="primary" id="next" disabled>Next</button></div>
 </article></div></main>
+<script src="/portal_session.js"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id), steps=["LED hardware","Legend","Display","Airports","Weather & power","Weather check","Review & save"];
 let config,token,profiles,legendItems,step=0,legendOrder=[],customPositions={};
 let checkResult=null,checkSignature=null,checking=false,saving=false;
+const session=new PortalSession();
 const labels={VFR:"VFR",MVFR:"MVFR",IFR:"IFR",LIFR:"LIFR",THUNDER:"Thunder/lightning",WIND:"Wind",HIGH_WIND:"High winds",STALE:"Stale data",UNKNOWN:"Unavailable",PARTIAL:"Partial weather (no flight category)"};
 const val=id=>$(id).value, num=id=>Number(val(id)), checked=id=>$(id).checked;
 function status(text="",bad=false){$("message").textContent=text;$("message").className=bad?"error":""}
@@ -278,7 +280,17 @@ function show(i){
  $("back").disabled=step===0;$("next").textContent=step===steps.length-1?"Save & apply to virtual board":"Next";
  status();preview();if(step===5)renderCheck();updateButtons();
 }
-async function post(path,data){const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-Setup-Token":token},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error||"Request failed");return result}
+async function post(path,data){
+ try{return await session.post(path,data)}
+ catch(e){
+  if(e.reason==="session_renewed"){
+   checkResult=null;checkSignature=null;check("ackWeather",false);$("checkMessage").textContent="Portal session changed. Run the weather check again.";renderCheck();updateButtons();
+   $("openBoard").hidden=true;$("openGuest").hidden=true;
+   throw Error("The setup portal restarted. Your unsaved form is retained; run the weather check again before saving, or retry the requested action.");
+  }
+  throw e;
+ }
+}
 function renderCheck(){
  const report=checkResult?.report, valid=checkMatches();
  $("checkSummary").replaceChildren();$("checkResults").replaceChildren();
@@ -349,7 +361,7 @@ function loadForm(){
  legendOrder=[...config.legend.items];customPositions={...config.legend.positions};writeMapping(config.airports);drawLegend();displayProfile();show(0);
 }
 async function init(){
- try{const r=await fetch("/api/config");const data=await r.json();if(!r.ok)throw Error(data.error);({config,token,displays:profiles,legendItems}=data);
+ try{const r=await fetch("/api/config",{cache:"no-store"});const data=await r.json();if(!r.ok)throw Error(data.error);({config,token,displays:profiles,legendItems}=data);session.token=token;
  for(const [id,p] of Object.entries(profiles)){const option=document.createElement("option");option.value=id;option.textContent=p.name+(p.supported?"":" (driver pending)");$("displayType").append(option)}
  steps.forEach((name,i)=>{const b=document.createElement("button");b.textContent=(i+1)+". "+name;b.onclick=()=>show(i);$("nav").append(b)});
  loadForm();updateButtons();
