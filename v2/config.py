@@ -33,8 +33,9 @@ TFT_MODES = ("decoded", "raw", "summary", "alerts", "status")
 GUEST_DEFAULTS = {"enabled": False, "title": "METARMap", "access": "local", "port": 8081}
 
 DISPLAY_DEFAULTS = {
-    "spi_hz": 16000000, "tft_bgr": True, "tft_invert": True,
+    "spi_hz": 8000000, "tft_bgr": True, "tft_invert": False,
     "backlight_control": False, "backlight_gpio": 17, "backlight_active_high": True,
+    "backlight_pwm_hz": 500,
     "screen_schedule": True, "screen_day": 1.0, "screen_night": 0.25,
     "screen_dim": 0.20, "sensor": "none", "sensor_gpio": 23,
     "dim_after": 300, "blank_after": 600,
@@ -201,6 +202,7 @@ def validate(raw):
         choice(d["mode"], DISPLAY_MODES if d["type"] in ("st7796", "none")
                else ("decoded", "raw", "both"), "display mode")
         integer(d["spi_hz"], 1000000, 32000000, "TFT SPI clock")
+        integer(d["backlight_pwm_hz"], 100, 1000, "Backlight PWM frequency")
         for key in ("tft_bgr", "tft_invert", "backlight_control", "backlight_active_high", "screen_schedule"):
             boolean(d[key], key)
         for key in ("screen_day", "screen_night", "screen_dim"):

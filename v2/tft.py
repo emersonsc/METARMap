@@ -51,8 +51,8 @@ class TFTDisplay:
             if self.bl is not None:
                 gpio.setup(self.bl, gpio.OUT, initial=gpio.LOW if self.active_high else gpio.HIGH)
                 self.pins.append(self.bl)
-                # Software PWM on GPIO17: never claim the WS281x hardware PWM channel.
-                self.pwm = gpio.PWM(self.bl, 500)
+                # Software PWM: never claim the WS281x hardware PWM channel.
+                self.pwm = gpio.PWM(self.bl, settings["backlight_pwm_hz"])
                 self.pwm.start(0 if self.active_high else 100)
             self.spi.open(0, settings["spi_cs"])
             self.spi.mode = 0

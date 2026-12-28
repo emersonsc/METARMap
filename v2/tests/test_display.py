@@ -7,11 +7,12 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest.mock import Mock, patch
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 from config import DISPLAY_DEFAULTS, TFT_MODES, defaults, validate
-from display import tft_selection
+from display import run_tft, tft_selection
 from display_power import DigitalPresence, level_at
 from portal import SetupServer
 
@@ -35,12 +36,24 @@ class ConfigPowerTests(unittest.TestCase):
             del c["display"][key]
         self.assertFalse(validate(c)["display"]["backlight_control"])
         self.assertEqual(validate(c)["display"]["sensor"], "none")
+        self.assertEqual(validate(c)["display"]["backlight_pwm_hz"], 500)
+
+    def test_bench_profile_defaults_and_existing_settings(self):
+        d = defaults()["display"]
+        self.assertEqual((d["spi_hz"], d["tft_bgr"], d["tft_invert"]), (8000000, True, False))
+        self.assertEqual((d["backlight_gpio"], d["sensor_gpio"], d["screen_dim"]), (17, 23, .2))
+        self.assertEqual(d["backlight_pwm_hz"], 500)
+        c = tft_config()
+        c["display"].update(spi_hz=16000000, tft_invert=True, backlight_pwm_hz=200)
+        d = validate(c)["display"]
+        self.assertEqual((d["spi_hz"], d["tft_invert"], d["backlight_pwm_hz"]), (16000000, True, 200))
 
     def test_invalid_settings(self):
         for change in (dict(sensor="pir"), dict(backlight_control=True, backlight_gpio=18),
                        dict(backlight_control=True, sensor="pir",sensor_gpio=17),
                        dict(dc=9), dict(reset=7), dict(dim_after=600, blank_after=600),
-                       dict(spi_hz=33000000), dict(type="ssd1306", mode="summary"),
+                       dict(spi_hz=33000000), dict(backlight_pwm_hz=99), dict(backlight_pwm_hz=1001),
+                       dict(backlight_pwm_hz=500.5), dict(type="ssd1306", mode="summary"),
                        dict(type="ssd1351",backlight_control=True)):
             with self.subTest(change=change):
                 c=tft_config(); c["display"].update(change)
@@ -85,7 +98,7 @@ class FakeGPIO:
         self.claimed[pin]=mode; self.values[pin]=initial or 0
     def output(self,pin,state): self.values[pin]=state
     def input(self,pin): return self.values[pin]
-    def PWM(self,pin,freq): self.pwm=FakePWM(); return self.pwm
+    def PWM(self,pin,freq): self.pwm=FakePWM(); self.pwm_pin=pin; self.pwm_freq=freq; return self.pwm
     def cleanup(self,pins): self.released=pins
 
 
@@ -131,6 +144,52 @@ class TFTTests(unittest.TestCase):
         dev.cleanup()
         self.assertEqual(set(gpio.released),{24,25})
         self.assertTrue(spi.closed)
+
+    def test_active_high_backlight_and_frequency(self):
+        from tft import TFTDisplay
+        c=tft_config(True, "pir")
+        c["display"]["backlight_pwm_hz"]=200
+        gpio=FakeGPIO(); spi=FakeSPI(gpio)
+        dev=TFTDisplay(validate(c)["display"],spi=spi,gpio=gpio,sleep=lambda _:None)
+        self.assertEqual((gpio.pwm_pin, gpio.pwm_freq, gpio.pwm.duty), (17, 200, 0))
+        for level in (1, .2, 0, 1):
+            dev.set_brightness(level)
+            self.assertEqual(gpio.pwm.duty,level*100)
+        dev.cleanup()
+        self.assertEqual(gpio.pwm.duty,0)
+
+    def test_runtime_pir_warmup_dim_blank_wake(self):
+        c=tft_config(True,"pir")
+        c["display"].update(screen_schedule=False, dim_after=10, blank_after=25)
+        c=validate(c)
+        times=[0,10,25,59,60,69,70,84,85,86,96,111]
+        class Clock:
+            index=0
+            def monotonic(self): return times[self.index]
+            def is_set(self): return self.index >= len(times)
+            def wait(self, seconds): self.index += 1
+        clock=Clock()
+        sensor=Mock()
+        sensor.present.side_effect=lambda: clock.monotonic()==86
+        dev=Mock()
+        dev.size=(480,320)
+        levels=[]
+        dev.set_brightness.side_effect=lambda level: levels.append((clock.monotonic(),level))
+        renders=[]
+        dev.display.side_effect=lambda image: renders.append(clock.monotonic())
+        store=Mock()
+        store.snapshot.return_value={}
+        with patch("display.DigitalPresence",return_value=sensor), \
+             patch("display.time.monotonic",side_effect=clock.monotonic), \
+             patch("display.time.time",return_value=1797860000), \
+             patch("tft_pages.tft_page",return_value=object()):
+            run_tft(c,store,clock,dev)
+        self.assertEqual(levels,[(0,1),(70,.2),(85,0),(86,1),(96,.2),(111,0)])
+        self.assertIn(59,renders)
+        self.assertNotIn(85,renders)
+        self.assertIn(86,renders)
+        self.assertEqual(sensor.present.call_count,8)
+        sensor.close.assert_called_once()
 
     def test_active_low_backlight(self):
         from tft import TFTDisplay

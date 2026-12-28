@@ -114,7 +114,7 @@ python3 -m venv .venv
 
 Preview data is synthetic and does not save settings or access GPIO. For previews on Raspberry Pi OS or Linux install `fonts-dejavu-core` for consistent fonts; the renderer has a Pillow fallback.
 
-### Default Pi 3B signals (BCM numbering)
+### Default Pi 3/4 signals (BCM numbering)
 
 | Function | GPIO | Physical pin |
 | --- | --- | --- |
@@ -129,9 +129,17 @@ Preview data is synthetic and does not save settings or access GPIO. For preview
 
 Enable SPI in Raspberry Pi OS. Common ground is required; verify your module's supply requirements separately from logic. The Pi GPIO is 3.3 V logic, not 5 V tolerant. SPI0 pins are reserved by validation; optional pins cannot conflict with LED or display pins.
 
-Managed backlight is **off by default**. Enable only after verifying a compatible logic-level backlight enable/PWM input or an appropriate external transistor/driver. Do not connect the raw backlight power directly to a GPIO. Use a suitable external pull resistor to establish an off state during boot/shutdown. Configure polarity to match the verified interface. Backlight PWM is software-driven and does not use the LED's hardware PWM channel.
+Managed backlight is **off by default**. Enable only after verifying a compatible logic-level backlight enable/PWM input or an appropriate external transistor/driver. Do not connect the raw backlight power directly to a GPIO. Use a suitable external pull resistor to establish an off state during boot/shutdown. Configure polarity to match the verified interface. Backlight PWM is software-driven (500 Hz by default, adjustable from 100–1000 Hz) and does not use the LED's hardware PWM channel.
 
-Optional PIR and mmWave selection uses an active-high digital presence output only (not serial radar communication). Confirm the sensor has a 3.3 V-compatible signal and provide appropriate power. A PIR detects movement rather than stationary occupancy; a suitable mmWave sensor may retain presence while people stand still. Default timeouts are 5 minutes to dim at up to 20% and 10 minutes to blank. Presence wakes the screen; the day/night schedule uses the same local times as the map but has independent brightness (100% / 25% defaults). With no sensor, or a detected sensor error, the screen uses its scheduled active brightness. A disconnected sensor that reads low cannot be distinguished from no presence. With backlight control disabled, no backlight or sensor GPIO is claimed. The LED map and weather updates continue regardless of screen power state.
+Optional PIR and mmWave selection uses an active-high digital presence output only (not serial radar communication). Confirm the sensor has a 3.3 V-compatible signal and provide appropriate power. A PIR detects movement rather than stationary occupancy; a suitable mmWave sensor may retain presence while people stand still. A PIR gets 60 seconds to stabilize at startup; inactivity timers begin afterward, while pages and weather continue normally. Default timeouts are 5 minutes to dim at up to 20% and 10 minutes to blank. Presence wakes the screen; the day/night schedule uses the same local times as the map but has independent brightness (100% / 25% defaults). With no sensor, or a detected sensor error, the screen uses its scheduled active brightness. A disconnected sensor that reads low cannot be distinguished from no presence. With backlight control disabled, no backlight or sensor GPIO is claimed. The LED map and weather updates continue regardless of screen power state.
+
+#### Raspberry Pi 4 / 3.5-inch TFT bench-tested settings
+
+The XIITIA 320×480 ST7796 module (ASIN B0DFWL9M9B) displayed the correct colors and weather preview on a Pi 4 with SPI at 8 MHz, BGR enabled, inversion disabled and 90° rotation. These clock and color settings are now the defaults for new configurations; existing explicit values are retained. Other ST7796 variants may need different settings.
+
+A separate GPIO bench test also successfully exercised the active-high software PWM signal on BCM17 at 500 Hz and the PIR input on BCM23, including dimming, complete blanking and wake-on-motion. Flickering was observed at 10% and 5%, so start at 20% or higher when dimmed. The 95 mA backlight current claim and the exact BL input circuit have not been electrically verified; confirm logic compatibility and current draw before directly connecting BL to GPIO. These individual hardware tests do not yet establish full-system performance while the WS2811 strip is running.
+
+To reproduce the short motion test in the setup portal, select ST7796, enable managed backlight after verifying the interface, select PIR, set active brightness to 100%, dim brightness to 20%, disable the screen day/night schedule for the test, and set the dim/blank timeouts to 10/25 seconds. Save, restart the physical runtime and allow 60 seconds for startup. Restore longer timeouts after testing.
 
 ## Tests and simulation
 
@@ -175,7 +183,7 @@ The tests use the configured daytime brightness and enforce the same estimated c
 
 ## Still to implement / validate
 
-- Physical Pi 3B tests, exact OLED/TFT panel initialization, backlight/presence wiring and optical color verification.
+- Full integrated Pi 4 test with LEDs, live weather, TFT and PIR; individual Pi 4 TFT/PIR tests passed. Other OLED/TFT modules and Pi 3B still need physical validation.
 - Authenticated LAN management portal, functional live LED mapping/test controls, live configuration reload and a native installer/updater.
 - Sunrise/sunset schedules, OLED burn-in mitigation, persistent weather cache, TAF and MQTT.
 - Browser visual QA on Windows and Pi performance/physical dependency verification. Virtual geographic board, LED-chain simulation, and local/trusted-LAN guest hosting are implemented; custom chart upload/calibration and external publication remain planned.

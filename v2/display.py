@@ -7,6 +7,7 @@ from display_power import DigitalPresence, level_at
 from weather import category
 
 LOG = logging.getLogger(__name__)
+PIR_WARMUP_SECONDS = 60
 
 
 def text_value(value, unit=""):
@@ -143,6 +144,7 @@ def run_tft(config, store, stop, dev):
         config["airports"][p] for p in sorted(config["airports"], key=int))) or ["MAP"]
     sensor = None
     last_seen = None
+    ready_at = 0.0
     tick = 0
     next_render = 0.0
     last_level = None
@@ -150,14 +152,20 @@ def run_tft(config, store, stop, dev):
         if d["sensor"] != "none":
             try:
                 sensor = DigitalPresence(d["sensor_gpio"])
-                last_seen = time.monotonic()
+                # Start inactivity counting after PIR stabilization, without
+                # blocking page rendering or the LED/weather runtime.
+                warmup = PIR_WARMUP_SECONDS if d["sensor"] == "pir" else 0
+                ready_at = time.monotonic() + warmup
+                last_seen = ready_at
+                if warmup:
+                    LOG.info("PIR stabilizing for %d seconds", warmup)
             except Exception:
                 LOG.exception("Presence sensor unavailable; screen remains active")
         while not stop.is_set():
             mono, now = time.monotonic(), time.time()
             if sensor is not None:
                 try:
-                    if sensor.present():
+                    if mono >= ready_at and sensor.present():
                         last_seen = mono
                 except Exception:
                     LOG.exception("Presence sensor failed; screen remains active")
@@ -175,6 +183,7 @@ def run_tft(config, store, stop, dev):
                 next_render = mono+d["interval"]
             if level != last_level:
                 dev.set_brightness(level)
+                LOG.info("Screen brightness %.0f%%", level * 100)
                 last_level = level
             stop.wait(.2)
     finally:
