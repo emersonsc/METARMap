@@ -207,7 +207,7 @@ class Handler(BaseHTTPRequestHandler):
                 # Explicit import replaces existing assignments; validate against new geometry.
                 c["airports"] = {}
                 c["display"]["airports"] = []
-                c["airports"] = import_airports(c, data["lines"])
+                c["airports"] = import_airports(c, data["lines"], reverse=data.get("reverse", False))
                 self.response(200, {"airports": c["airports"]})
             elif self.path == "/api/display-preview":
                 from display_preview import SAMPLE_CODES, sample_page

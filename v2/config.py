@@ -251,14 +251,17 @@ def validate(raw):
     return c
 
 
-def import_airports(config, lines):
-    """Convert an original airports file, preserving NULL slots and skipping reserved LEDs."""
+def import_airports(config, lines, reverse=False):
+    """Import list slots in forward or reverse order, skipping reserved legend LEDs."""
+    boolean(reverse, "Reverse airport list")
     c = validate(config)
     reserved = set(legend_positions(c).values())
     available = [p for p in range(1, c["hardware"]["led_count"] + 1) if p not in reserved]
     codes = [line.strip().upper() for line in lines.splitlines() if line.strip()]
     if len(codes) > len(available):
         raise ValueError("Airport file has more slots than available LEDs")
+    if reverse:
+        codes.reverse()  # Reverse entire physical slot sequence, including NULL gaps.
     return {str(p): station(code) for p, code in zip(available, codes) if code != "NULL"}
 
 

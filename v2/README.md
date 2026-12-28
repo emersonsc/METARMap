@@ -40,12 +40,12 @@ Browse to http://localhost:8080 on your computer. Do not expose the development 
 1. Enter the total number of physical LEDs, including any unused and legend pixels.
 2. Choose your legend location and indicators. For the 174-airport Great Lakes example with 181 LEDs and seven indicators at the end, LEDs 175–181 are reserved.
 3. Select the screen, orientation and bus settings, or none.
-4. Enter one mapping per line, for example `1, KCAD`. Alternatively, paste the old `airports` file (one station or NULL per line) and import. Import replaces the assignments, preserves NULL gaps and skips reserved legend positions. Editing the legend will not move existing airport assignments; correct any conflicts before saving.
+4. Enter one mapping per line, for example `1, KCAD`. Alternatively, paste the old `airports` file (one station or NULL per line) and import. Import replaces the assignments, preserves NULL gaps and skips reserved legend positions. Select **Reverse airport list (last station first)** when wiring from the opposite end of an existing sequence; NULL slots are reversed with the airports and legend positions stay unchanged. Editing the legend will not move existing airport assignments; correct any conflicts before saving.
 5. Configure brightness, thresholds and the LED current budget. In the same step, optionally enable the read-only guest map and choose its title, port and access scope.
 6. Run the weather service check. Resolve codes not recognized by AWC. Review and acknowledge warnings about recognized stations with partial, stale, expired or unavailable observations.
 7. Choose **Save only** or **Save & apply to virtual board**.
 
-Use `config.json` only after saving through the portal. The [Great Lakes example](examples/great-lakes-airports.txt) contains the 174-station sequence (KGDW at airport position 154) and can be imported rather than assigned manually.
+Use `config.json` only after saving through the portal. The [Great Lakes example](examples/great-lakes-airports.txt) contains the original 174-station sequence (KGDW at airport position 154) and can be imported rather than assigned manually. For a legend-first board with the airport chain wired backward, set total LEDs to 174 plus the number of physical legend pixels, choose Beginning, and import the same file with Reverse checked. With seven legend pixels, LED 8 is CYZE, LED 9 is KDRM, LED 28 is KGDW, and LED 181 is KMLI. The original source list is not modified.
 
 ### Weather service check
 

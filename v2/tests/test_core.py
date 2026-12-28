@@ -30,6 +30,37 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(list(legend_positions(self.c).values()), list(range(1, 8)))
         self.assertEqual(import_airports(self.c, "KCAD\nNULL\nKHTL\n"), {"8": "KCAD", "10": "KHTL"})
 
+    def test_reverse_preserves_gaps_and_legend(self):
+        self.c["hardware"]["led_count"] = 6
+        self.c["legend"] = {"location": "custom", "items": ["VFR", "IFR"],
+                            "positions": {"VFR": 2, "IFR": 4}}
+        lines = "KCAD\nNULL\nKHTL\nKGDW\n"
+        self.assertEqual(import_airports(self.c, lines, reverse=True),
+                         {"1": "KGDW", "3": "KHTL", "6": "KCAD"})
+        self.assertEqual(import_airports(self.c, lines),
+                         {"1": "KCAD", "5": "KHTL", "6": "KGDW"})
+        self.assertEqual(legend_positions(self.c), {"VFR": 2, "IFR": 4})
+        with self.assertRaises(ValueError):
+            import_airports(self.c, lines, reverse="false")
+        with self.assertRaises(ValueError):
+            import_airports(self.c, lines+"CYZE\n", reverse=True)
+
+    def test_great_lakes_reverse_legend_first(self):
+        self.c["hardware"]["led_count"] = 184
+        self.c["legend"]["location"] = "beginning"
+        self.c["legend"]["items"] = ["VFR", "MVFR", "IFR", "LIFR", "THUNDER",
+                                     "WIND", "HIGH_WIND", "STALE", "UNKNOWN", "PARTIAL"]
+        lines = (Path(__file__).resolve().parent.parent / "examples/great-lakes-airports.txt").read_text()
+        mapping = import_airports(self.c, lines, reverse=True)
+        self.assertEqual(len(mapping), 174)
+        self.assertEqual(mapping["11"], "CYZE")
+        self.assertEqual(mapping["12"], "KDRM")
+        self.assertEqual(mapping["31"], "KGDW")
+        self.assertEqual(mapping["32"], "KHTL")
+        self.assertEqual(mapping["184"], "KMLI")
+        self.c["airports"] = mapping
+        self.assertEqual(len(validate(self.c)["airports"]), 174)
+
     def test_custom(self):
         self.c["legend"] = {"location": "custom", "items": ["VFR", "IFR"], "positions": {"VFR": 5, "IFR": 8}}
         self.assertEqual(legend_positions(validate(self.c)), {"VFR": 5, "IFR": 8})
@@ -282,6 +313,14 @@ class PortalTests(unittest.TestCase):
                             headers={"Content-Type":"application/json","X-Setup-Token":token})
                         with urllib.request.urlopen(req,timeout=5) as response:
                             return json.load(response)
+                    imported = post("import", {"config": c, "lines": "KCAD\nNULL\nKHTL",
+                                               "reverse": True}, result["token"])
+                    self.assertEqual(imported["airports"], {"1": "KHTL", "3": "KCAD"})
+                    self.assertFalse(path.exists())  # Import is a draft, not a save.
+                    with self.assertRaises(urllib.error.HTTPError) as err:
+                        post("import", {"config": c, "lines": "KCAD", "reverse": "false"}, result["token"])
+                    self.assertEqual(err.exception.code, 400)
+                    err.exception.close()
                     with self.assertRaises(urllib.error.HTTPError) as err:
                         post("save",{"config":c},"wrong")
                     self.assertEqual(err.exception.code,403)
