@@ -7,6 +7,7 @@ from config import legend_positions
 from led import brightness, frame, limit_frame
 from weather import WeatherStore, category
 from display import tft_selection, page_image
+from radar_service import RadarService
 
 class VirtualBoard:
     def __init__(self, config, checked):
@@ -18,6 +19,7 @@ class VirtualBoard:
         self.store.update(checked.observations, checked.report["checked_at"])
         self.stop_event = threading.Event()
         self.started = time.monotonic()
+        self.radar = RadarService(config, self.stop_event)
         self.thread = threading.Thread(target=self._poll,daemon=True,name="virtual-weather")
         self.thread.start()
 
@@ -69,7 +71,7 @@ class VirtualBoard:
                 "level":level,"phase_seconds":phase_seconds,
                 "cycle_offset":mono%(3*phase_seconds),"weather":self.store.status(),
                 "display_type":c["display"]["type"],"display_interval":c["display"]["interval"],
-                "now":now}
+                "now":now,"radar":self.radar.metadata()}
 
     def screen(self):
         from config import DISPLAYS
@@ -89,8 +91,9 @@ class VirtualBoard:
             from tft_pages import tft_page
             mode,code,page = tft_selection(d["mode"],codes,tick,c.get("radar",{}).get("enabled",False))
             if mode == "radar":
-                from radar import page as radar_page
-                return radar_page(None,None,"Physical TFT radar only")
+                from radar import render
+                return render(self.radar.cache, time.monotonic()-self.started,
+                              error=self.radar.error, animate=c["radar"]["animate"])
             return tft_page(size,c,code,reports,now,mode,page)
         code = codes[tick%len(codes)]
         cycle = tick//len(codes)

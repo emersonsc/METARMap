@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>METARMap · Guest map</title>
 <link rel="stylesheet" href="/guest.css">
+<script src="/radar_overlay.js" defer></script>
 <script src="/guest.js" defer></script>
 </head>
 <body>
@@ -22,10 +23,12 @@
 <div class="panel-head"><div><h2>Weather map</h2><p id="filterText">All mapped stations</p></div><label class="toggle"><input id="animate" type="checkbox"> Animate alerts</label></div>
 <div id="map" class="map">
 <canvas id="base" aria-hidden="true"></canvas>
+<canvas id="radarLayer" aria-hidden="true"></canvas>
 <canvas id="markers" aria-label="Geographic weather map. Select stations from the searchable list or by clicking on a marker."></canvas>
 <div class="controls"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="fit">Fit</button></div>
 <div id="mapMessage" class="map-message" hidden></div>
 </div>
+<div id="radarControls" class="radar-controls" hidden><label><input id="radarShow" type="checkbox"> Show radar</label><label>Opacity <input id="radarOpacity" type="range" min="15" max="100" value="65" aria-label="Radar opacity"></label><label><input id="radarLoop" type="checkbox"> Animate radar</label><small id="radarStatus" role="status"></small></div>
 <div class="map-footer"><span id="mapCaption">Loading geographic reference…</span><span id="alertsLegend"></span></div>
 </section>
 <aside class="side">

@@ -98,7 +98,7 @@ Select the ST7796 in the Display setup step. It defaults to landscape when newly
 
 **Experimental hardware support:** the driver uses documented ST7796S commands and reset defaults. One 3.5-inch module has passed bench testing on a Pi 4; other variants may differ. Some panels require different initialization, inversion, color order or a lower SPI clock; the default clock is 8 MHz. Verify the actual board and its datasheet. See the [ST7796 SPI module reference](https://www.waveshare.com/wiki/3.5inch_LCD_Module) for controller context; that module may differ from yours.
 
-### Optional regional radar (landscape ST7796)
+### Optional regional radar (landscape ST7796 and browser maps)
 
 Radar is disabled by default. Turn it on in the Display setup step, choose
 **Cycle weather layouts (and radar if enabled)** or **Radar only**, and select
@@ -120,14 +120,30 @@ transient failures, and continue during screen inactivity. They do not
 modify METAR weather, LED animations or GPIO ownership. If radar cannot
 initialize, its page displays an unavailable status and other weather pages
 remain usable. The setup wizard's optional radar preview is synthetic and
-clearly labeled. The virtual board does not replay live radar yet; it shows
-an explicit physical-TFT radar notice instead. Provider intensity legend,
-NOAA alternative provider and virtual-board live radar are future work.
+clearly labeled. The virtual board can now preview live TFT radar pages as well.
+
+**Enable radar overlay on virtual and guest maps** is a separate opt-in
+in the Display setup step, even when the selected physical display is
+None or an OLED. Guest access remains separately opt-in. On either browser
+map, select **Show radar** to display the latest image under airport markers,
+adjust opacity (default 65%), or select **Animate radar** for the configured
+30/60-minute history. Animation starts off by default. UTC frame times,
+stale and connection/update warnings are displayed beside the controls.
+The PNGs are geographically reprojected once on the server; zooming or
+panning does not fetch new coverage. Images share the TFT's regional extent
+and 480 × 239 regional raster, so zooming in cannot reveal extra detail.
+The single worker downloads and caches data independently of page visitors;
+guest image endpoints can only return existing frames and reject writes.
+When neither applicable radar feature is enabled, no radar worker runs.
+For radar without a physical display, install Pillow via
+`requirements-desktop.txt`. Provider intensity legend, higher-resolution
+browser-specific imagery, NOAA alternative provider and custom chart
+georeferencing remain future work.
 
 The standalone live radar image and six-frame animation were successfully
 bench-tested on the Great Lakes Pi 4 deployment. The new integrated
-scheduler and wizard have automated tests but require an on-device
-regression test.
+scheduler, wizard and browser overlay have automated tests but require an
+on-device live regression test.
 
 
 ### Preview on a desktop (no Pi required)

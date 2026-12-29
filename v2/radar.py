@@ -290,6 +290,35 @@ def map_layers(bounds):
 class RadarFrame:
     stamp: datetime
     image: Image.Image
+    web_png: bytes = b""
+
+
+def geographic_bounds(bounds):
+    """Convert the actual requested Mercator rectangle to geographic degrees."""
+    left, bottom, right, top = bounds
+    r = 6378137.0
+    lat = lambda y: math.degrees(math.atan(math.sinh(y / r)))
+    return (math.degrees(left / r), lat(bottom), math.degrees(right / r), lat(top))
+
+
+def geographic_png(radar, bounds):
+    """Reproject transparent Mercator pixels onto the browser's linear lat/lon grid.
+
+    Nearest-neighbor sampling preserves the provider's discrete colors and alpha.
+    Longitude is already linear in Web Mercator, so only rows need remapping.
+    """
+    width, height = radar.size
+    _, south, _, north = geographic_bounds(bounds)
+    _, bottom, _, top = bounds
+    result = Image.new("RGBA", (width, height))
+    for row in range(height):
+        latitude = north - (north - south) * (row + .5) / height
+        sy = min(height-1, max(0, int((top-mercator(0, latitude)[1]) /
+                                     (top-bottom)*height)))
+        result.paste(radar.crop((0, sy, width, sy+1)), (0, row))
+    out = BytesIO()
+    result.save(out, format="PNG")
+    return out.getvalue()
 
 
 def compose_map(base, overlay, radar):
@@ -356,9 +385,9 @@ def demo_radar(index):
 
 
 class RadarCache:
-    def __init__(self, bounds, base, overlay, limit, demo=False):
+    def __init__(self, bounds, base, overlay, limit, demo=False, web=False):
         self.bounds, self.base, self.overlay = bounds, base, overlay
-        self.limit, self.demo = limit, demo
+        self.limit, self.demo, self.web = limit, demo, web
         self.frames = ()
         self.issue = ""
         self.lock = threading.Lock()
@@ -391,7 +420,8 @@ class RadarCache:
                     try:
                         radar = get_png(stamp, self.bounds)
                         cached[stamp] = RadarFrame(
-                            stamp, compose_map(self.base, self.overlay, radar))
+                            stamp, compose_map(self.base, self.overlay, radar),
+                            geographic_png(radar, self.bounds) if self.web else b"")
                         LOG.debug("Downloaded radar: %s", utc_text(stamp))
                     except Exception as exc:
                         failures.append(stamp)
@@ -444,16 +474,17 @@ def make_cache(config):
     bounds = map_bounds(configured_region(config))
     base, overlay = map_layers(bounds)
     settings = config["radar"]
-    count = 1 if not settings["animate"] else settings["history_minutes"] // 6 + 1
-    return RadarCache(bounds, base, overlay, count)
+    web = settings.get("web_enabled", False)
+    count = settings["history_minutes"] // 6 + 1 if (web or settings["animate"]) else 1
+    return RadarCache(bounds, base, overlay, count, web=web)
 
 
-def render(cache, elapsed=0, now=None, error=""):
+def render(cache, elapsed=0, now=None, error="", animate=True):
     """Render currently cached radar without issuing network requests."""
     frames, issue = cache.snapshot() if cache is not None else ((), error)
     if not frames:
         return page(None, None, issue, now=now)
-    idx = min(int(max(0,elapsed)) % (len(frames)+1), len(frames)-1)
+    idx = min(int(max(0,elapsed)) % (len(frames)+1), len(frames)-1) if animate else len(frames)-1
     return page(frames[idx], frames[-1].stamp, issue, now=now)
 
 

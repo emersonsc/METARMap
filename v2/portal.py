@@ -84,11 +84,11 @@ class SetupServer(HTTPServer):
         return self.check_job
 
     def apply_board(self, config, checked):
-        new_board = VirtualBoard(config, checked)
         self.stop_board()
+        new_board = VirtualBoard(config, checked)
         self.board = new_board
         try:
-            self.guest = start_guest(config, new_board.store)
+            self.guest = start_guest(config, new_board.store, new_board.radar)
         except OSError as exc:
             # A guest port conflict must not prevent the LED simulator running.
             return None, f"Guest map could not start: {exc}"
@@ -115,10 +115,10 @@ class Handler(BaseHTTPRequestHandler):
         # Avoid a stream of routine board polling messages in the terminal.
         if len(args)>1:
             status = str(args[1])
-            if self.path in ("/api/board/state", "/api/check/status", "/api/board/screen") and status == "200":
+            if self.path in ("/api/board/state", "/api/check/status", "/api/board/screen", "/api/board/radar/frame") and status == "200":
                 return
             # No board after a portal restart is an expected idle state.
-            if self.path in ("/api/board/state", "/api/board/screen") and status == "409":
+            if self.path in ("/api/board/state", "/api/board/screen", "/api/board/radar/frame") and status == "409":
                 return
         super().log_message(format,*args)
 
@@ -149,8 +149,8 @@ class Handler(BaseHTTPRequestHandler):
             self.response(200, Path(__file__).with_name("board.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/basemap.json":
             self.response(200, Path(__file__).with_name("basemap.json").read_bytes(), "application/geo+json")
-        elif self.path == "/portal_session.js":
-            self.response(200, Path(__file__).with_name("portal_session.js").read_bytes(), "text/javascript; charset=utf-8")
+        elif self.path in ("/portal_session.js", "/radar_overlay.js"):
+            self.response(200, Path(__file__).with_name(self.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         elif self.path == "/api/session":
             self.response(200, {"token": self.server.token})
         elif self.path == "/api/config":
@@ -170,7 +170,7 @@ class Handler(BaseHTTPRequestHandler):
             self.response(403, {"error": "The local setup session has expired. Reconnect to the portal.",
                                 "code": "session_expired"})
             return
-        if self.path not in ("/api/validate", "/api/import", "/api/save", "/api/display-preview", "/api/check/start", "/api/check/status", "/api/board/state", "/api/board/screen", "/api/board/stop"):
+        if self.path not in ("/api/validate", "/api/import", "/api/save", "/api/display-preview", "/api/check/start", "/api/check/status", "/api/board/state", "/api/board/screen", "/api/board/radar/frame", "/api/board/stop"):
             self.response(404, {"error": "Not found"})
             return
         try:
@@ -195,6 +195,12 @@ class Handler(BaseHTTPRequestHandler):
                     self.response(409, {"error":"No virtual board is running. Save and apply settings to start it."})
                 elif self.path == "/api/board/state":
                     self.response(200, board.snapshot())
+                elif self.path == "/api/board/radar/frame":
+                    png = board.radar.image(data.get("generation"), data.get("stamp"))
+                    if png is None:
+                        self.response(404, {"error":"Radar frame unavailable"})
+                    else:
+                        self.response(200, {"image":"data:image/png;base64,"+base64.b64encode(png).decode("ascii")})
                 else:
                     try:
                         output = BytesIO()

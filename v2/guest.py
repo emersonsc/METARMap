@@ -7,6 +7,7 @@ protected reverse proxy, not direct Internet exposure.
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import logging
+import re
 from pathlib import Path
 import threading
 import time
@@ -23,9 +24,10 @@ CATEGORIES = ("VFR", "MVFR", "IFR", "LIFR", "PARTIAL", "STALE", "UNKNOWN")
 
 class GuestView:
     """Small allowlisted snapshot. Never return the complete configuration."""
-    def __init__(self, config, store):
+    def __init__(self, config, store, radar=None):
         self.config = config
         self.store = store
+        self.radar = radar
         self.codes = sorted(set(config["airports"].values()))
         self.metadata = dict(config.get("station_metadata", {}))
         self.last_encoded = None
@@ -73,6 +75,7 @@ class GuestView:
         period = c["weather"]["phase_seconds"]
         return {
             "title": c["guest"]["title"], "now": now, "stations": stations,
+            "radar": self.radar.metadata() if self.radar else {"enabled":False},
             "colors": {key:c["colors"][key] for key in (*CATEGORIES, "THUNDER", "HIGH_WIND")},
             "phase_seconds": period, "cycle_offset": mono % (3*period),
             "alert_effects": {"wind": c["weather"]["wind_animation"],
@@ -122,6 +125,13 @@ class GuestHandler(BaseHTTPRequestHandler):
         # Exact allowlist; never use URL paths to resolve filesystem names.
         if self.path == "/api/state":
             self.respond(200, self.server.view.encoded())
+        elif (match := re.fullmatch(r"/api/radar/frame/([0-9a-f]{16})/([0-9]{1,12})", self.path)):
+            radar = self.server.view.radar
+            png = radar.image(match[1], int(match[2])) if radar else None
+            if png:
+                self.respond(200, png, "image/png", "private, no-cache")
+            else:
+                self.respond(404, b'{"error":"Radar frame unavailable"}')
         elif self.path in self.server.assets:
             data, mime, cache = self.server.assets[self.path]
             self.respond(200, data, mime, cache)
@@ -139,10 +149,11 @@ class GuestHandler(BaseHTTPRequestHandler):
 class GuestServer(HTTPServer):
     allow_reuse_address = True
 
-    def __init__(self, config, store, port=None):
-        self.view = GuestView(config, store)
+    def __init__(self, config, store, port=None, radar=None):
+        self.view = GuestView(config, store, radar)
         self.assets = {
             "/": ((ASSETS / "guest.html").read_bytes(), "text/html; charset=utf-8", "no-cache"),
+            "/radar_overlay.js": ((ASSETS / "radar_overlay.js").read_bytes(), "text/javascript; charset=utf-8", "no-cache"),
             "/guest.js": ((ASSETS / "guest.js").read_bytes(), "text/javascript; charset=utf-8", "no-cache"),
             "/guest.css": ((ASSETS / "guest.css").read_bytes(), "text/css; charset=utf-8", "no-cache"),
             "/basemap.json": ((ASSETS / "basemap.json").read_bytes(), "application/geo+json", "public, max-age=3600"),
@@ -162,7 +173,7 @@ class GuestServer(HTTPServer):
         self.thread.join(timeout=6)
 
 
-def start_guest(config, store):
+def start_guest(config, store, radar=None):
     if not config["guest"]["enabled"]:
         return None
-    return GuestServer(config, store)
+    return GuestServer(config, store, radar=radar)

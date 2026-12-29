@@ -9,6 +9,8 @@
 button,select{font:inherit;color:inherit;background:#20333e;border:1px solid #526675;border-radius:7px;padding:8px 12px;cursor:pointer}button[aria-pressed="true"]{background:var(--accent);color:#14342e;border-color:var(--accent);font-weight:650}button:disabled{opacity:.5;cursor:default}button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .status{background:#203640;border:1px solid var(--line);border-radius:9px;padding:12px 14px;margin-bottom:15px;display:flex;gap:15px;flex-wrap:wrap;align-items:center;justify-content:space-between}.status.error{background:#442c2d;color:#ffc5c5}.status .success{color:var(--accent)}.dashboard{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}.panel-head{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}.panel-body{padding:14px 16px}.side{display:grid;gap:16px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}.stat{padding:12px;background:#182730;border:1px solid var(--line);border-radius:8px}.stat strong{font-size:23px;display:block}.legend{display:flex;flex-wrap:wrap;gap:11px;padding:12px 16px;border-top:1px solid var(--line)}.legend-item{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}.dot{width:11px;height:11px;border:1px solid #a5b6bd;border-radius:50%;display:inline-block;flex:none}.legend-item b{color:#edf4f7}.map{position:relative;background:#163345;min-height:400px;height:min(66vh,650px);touch-action:manipulation}.map canvas{position:absolute;inset:0;width:100%;height:100%}.map-controls{position:absolute;top:12px;left:12px;display:flex;gap:6px;z-index:1}.map-controls button{padding:6px 11px;background:#14232de8}.map-caption{padding:9px 14px;font-size:12px;color:var(--muted);background:#17242e}.wire{display:grid;grid-template-columns:repeat(auto-fill,minmax(65px,1fr));gap:7px;padding:14px}.wire button{padding:6px 2px;min-width:0;background:#15212a;display:grid;justify-items:center;gap:4px;line-height:1.15}.wire .dot{width:15px;height:15px}.wire small{font-size:10px}.wire button.selected{border:2px solid var(--accent);padding:5px 1px}.detail{display:grid;gap:10px}.detail select{width:100%}.detail dl{display:grid;grid-template-columns:1fr auto;gap:8px;margin:0;font-size:13px}.detail dt{color:var(--muted)}.detail dd{margin:0;text-align:right}.raw{background:#101820;border:1px solid #2d3f4a;border-radius:6px;padding:10px;overflow-wrap:anywhere;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace}.category{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:650}.screen{display:block;max-width:100%;height:auto;margin:auto;border:4px solid #0b1217;border-radius:5px;image-rendering:auto}.placeholder{padding:70px 22px;text-align:center;color:var(--muted);line-height:1.7}.screen-placeholder{color:var(--muted);font-size:13px}footer{color:var(--muted);margin-top:16px;font-size:12px} [hidden]{display:none!important}
 @media(max-width:900px){.dashboard{grid-template-columns:1fr}.side{grid-template-columns:repeat(2,minmax(0,1fr))}.map{height:55vh;min-height:350px}}@media(max-width:570px){main{padding:12px}.side{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.stat{padding:8px}.stat strong{font-size:18px}.map{min-height:340px}.panel-head{padding:12px}.wire{grid-template-columns:repeat(auto-fill,minmax(59px,1fr))}}
+
+.radar-controls{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line);font-size:13px}.radar-controls label{display:flex;align-items:center;gap:6px}.radar-controls small{flex-basis:100%;color:var(--muted)}#radarLayer{pointer-events:none}
 </style>
 </head>
 <body><main>
@@ -19,7 +21,7 @@ button,select{font:inherit;color:inherit;background:#20333e;border:1px solid #52
 <div class="stats"><div class="stat"><small>Airport stations</small><strong id="statAirports">—</strong></div><div class="stat"><small>Total LED positions</small><strong id="statLeds">—</strong></div><div class="stat"><small>Estimated LED output</small><strong id="statAmps">—</strong><small id="statBrightness"></small></div></div>
 <div class="dashboard">
 <section class="panel"><div class="panel-head"><h2>Virtual map</h2><div class="toolbar"><button id="geoTab" aria-pressed="true">Geographic</button><button id="wireTab" aria-pressed="false">LED chain</button></div><label class="row"><input type="checkbox" id="physical"> Simulate configured brightness</label></div>
-<div id="geoView"><div class="map" id="map"><canvas id="base" aria-hidden="true"></canvas><canvas id="markers" aria-label="Geographic map of stations. Select a station using the station selector."></canvas><div class="map-controls"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="fit">Fit</button></div></div><div id="mapCaption" class="map-caption">Coordinates from AWC. Basemap: Natural Earth.</div></div>
+<div id="geoView"><div class="map" id="map"><canvas id="base" aria-hidden="true"></canvas><canvas id="radarLayer" aria-hidden="true"></canvas><canvas id="markers" aria-label="Geographic map of stations. Select a station using the station selector."></canvas><div class="map-controls"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="fit">Fit</button></div></div><div id="radarControls" class="radar-controls" hidden><label><input id="radarShow" type="checkbox"> Show radar</label><label>Opacity <input id="radarOpacity" type="range" min="15" max="100" value="65" aria-label="Radar opacity"></label><label><input id="radarLoop" type="checkbox"> Animate radar</label><small id="radarStatus" role="status"></small></div><div id="mapCaption" class="map-caption">Coordinates from AWC. Basemap: Natural Earth.</div></div>
 <div class="wire" id="wireView" hidden></div>
 <div id="legend" class="legend"></div>
 </section>
@@ -30,6 +32,7 @@ button,select{font:inherit;color:inherit;background:#20333e;border:1px solid #52
 <footer>Supplemental visualization only — not for navigation or flight planning. Colors and animations use METAR reports, not live lightning detection. Geographic basemap is not an aeronautical sectional.</footer>
 </main>
 <script src="/portal_session.js"></script>
+<script src="/radar_overlay.js"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -40,6 +43,10 @@ let pollTimer=null,pollBusy=false,failures=0;
 const base=$("base"), overlay=$("markers"), bctx=base.getContext("2d"),ctx=overlay.getContext("2d");
 const rgb=c=>"rgb("+c.join(",")+")";
 const wrap=(lon,around)=>around+((lon-around+180)%360+360)%360-180;
+const radarOverlay=new RadarOverlay({canvas:$("radarLayer"),controls:$("radarControls"),toggle:$("radarShow"),
+ opacity:$("radarOpacity"),loop:$("radarLoop"),status:$("radarStatus"),projection:(w,h)=>bounds?projection(w,h):null,
+ fetchFrame:async(generation,stamp)=>(await post("board/radar/frame",{generation,stamp})).image,
+ visible:()=>!$("geoView").hidden&&!$("dashboard").hidden});
 function setStatus(message,error=false,extra=""){
  const root=$("status");root.className="status"+(error?" error":"");root.replaceChildren();
  const text=document.createElement("span");text.textContent=message;root.append(text);
@@ -159,6 +166,7 @@ function drawBase(){
  }
  const missing=Object.values(state.stations).filter(s=>!s.location).length;
  $("mapCaption").textContent=(basemapFailed?"Basemap unavailable · Coordinate grid only. ":"Coordinates: AWC · Basemap: Natural Earth. ")+(missing?missing+" station(s) without coordinates; see LED chain.":"All station coordinates available.")+" Not a sectional chart.";
+ radarOverlay.draw();
  forceFrame=true;
 }
 function drawFrame(frameIndex){
@@ -209,7 +217,7 @@ overlay.addEventListener("pointerup",e=>{
 });
 overlay.addEventListener("pointercancel",()=>{drag=null});
 new ResizeObserver(()=>drawBase()).observe($("map"));
-$("stop").onclick=async()=>{try{await post("board/stop");connected=false;state=null;$("dashboard").hidden=true;$("empty").hidden=false;$("stop").disabled=true;setStatus("Virtual board stopped.")}catch(e){setStatus(e.message,true)}};
+$("stop").onclick=async()=>{try{await post("board/stop");connected=false;state=null;radarOverlay.update(null);$("dashboard").hidden=true;$("empty").hidden=false;$("stop").disabled=true;setStatus("Virtual board stopped.")}catch(e){setStatus(e.message,true)}};
 async function updateScreen(){
  if(!state)return;
  $("screenType").textContent=state.display_type==="none"?"Disabled":state.display_type.toUpperCase();
@@ -240,6 +248,7 @@ async function poll(){
   if(key!==boardKey){boardKey=key;buildBoard();screenDue=0;fitKey=""}
   if(coords!==fitKey){fitKey=coords;fitStations();drawBase()}
   $("statAirports").textContent=Object.keys(state.stations).length;$("statLeds").textContent=state.count;
+  radarOverlay.update(state.radar);
   updateLegend();updateDetail();forceFrame=true;
   const health=state.weather;
   const message=health.error?(health.partial?"AWC partial update — successful batches applied; remaining stations retain last observations: ":"AWC update failed — using last observations: ")+health.error:"Weather service connected · Virtual board active";
@@ -247,10 +256,10 @@ async function poll(){
   setStatus(message,!!health.error,timing);
   await updateScreen();
  }catch(e){
-  connected=false;$("stop").disabled=true;
+  connected=false;radarOverlay.update(state?.radar,false);$("stop").disabled=true;
   if(e.code===409){
    // The previous simulator was not persisted across a process restart.
-   failures=0;delay=5000;state=null;boardKey="";$("empty").hidden=false;$("dashboard").hidden=true;
+   failures=0;delay=5000;state=null;radarOverlay.update(null);boardKey="";$("empty").hidden=false;$("dashboard").hidden=true;
    setStatus("No virtual board is running. Open the setup wizard to apply settings.");
   }else{
    delay=Math.min(60000,5000*2**Math.min(failures++,4));

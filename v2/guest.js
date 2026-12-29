@@ -6,6 +6,9 @@ const rgb=c=>"rgb("+c.join(",")+")";
 const wrap=(lon,around)=>around+((lon-around+180)%360+360)%360-180;
 const base=$("base"),overlay=$("markers"),bctx=base.getContext("2d"),ctx=overlay.getContext("2d");
 let state=null,geometry=null,basemapFailed=false,connected=false,selected="",filter="",syncTime=0,prevFrame=-1,forceFrame=true,zoom=1,centerLat=0,centerLon=0,bounds=null,points=[],drag=null,fitKey="";
+const radarOverlay=new RadarOverlay({canvas:$("radarLayer"),controls:$("radarControls"),toggle:$("radarShow"),
+ opacity:$("radarOpacity"),loop:$("radarLoop"),status:$("radarStatus"),projection:(w,h)=>bounds?projection(w,h):null,
+ fetchFrame:async(generation,stamp)=>"/api/radar/frame/"+generation+"/"+stamp,visible:()=>true});
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 $("animate").checked=!reduced.matches;
 const dateText=epoch=>epoch?new Date(epoch*1000).toISOString().replace("T"," ").slice(0,16)+" UTC":"Not yet available";
@@ -123,6 +126,7 @@ function drawBase(){
  }
  const missing=Object.values(state.stations).filter(s=>!s.location).length;
  $("mapCaption").textContent=(basemapFailed?"Basemap unavailable · Coordinate grid only. ":"Coordinates: AWC · Basemap: Natural Earth. ")+(missing?missing+" station(s) without coordinates; search to see their reports.":"All station coordinates available.")+" Not a sectional chart.";
+ radarOverlay.draw();
  forceFrame=true;
 }
 function drawFrame(index){
@@ -167,6 +171,7 @@ async function poll(){
   state=await r.json();connected=true;syncTime=performance.now();$("title").textContent=state.title;document.title=state.title+" · Weather map";
   const key=JSON.stringify(Object.entries(state.stations).map(([id,s])=>[id,s.location]));if(key!==fitKey){fitKey=key;fitStations();drawBase()}
   if(!state.stations[selected])selected=Object.keys(state.stations)[0]||"";
+  radarOverlay.update(state.radar);
   health();renderSummary();renderList();renderDetail();$("mapMessage").hidden=Object.values(state.stations).some(s=>s.location);
   if(!$("mapMessage").hidden)$("mapMessage").textContent="No located stations yet. Check the station list for available reports.";
   const alerts=Object.values(state.stations).filter(s=>s.thunder_alert||s.wind_alert).length;
@@ -176,7 +181,7 @@ async function poll(){
   legend.append(node("span",alerts+" active alert station"+(alerts===1?"":"s")));
   forceFrame=true;animate();
  }catch(e){
-  connected=false;$("health").className="health offline";$("healthText").textContent="Guest map offline";
+  connected=false;radarOverlay.update(state?.radar,false);$("health").className="health offline";$("healthText").textContent="Guest map offline";
   $("lastRefresh").textContent=state?"Last received snapshot: "+dateText(state.now):"Waiting for connection";
   $("mapMessage").hidden=false;$("mapMessage").textContent=state?"Connection lost · last received snapshot is not live.":"Unable to connect to the guest service. Retrying…";forceFrame=true;animate();
  }finally{setTimeout(poll,document.hidden?30000:10000)}

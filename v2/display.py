@@ -91,7 +91,7 @@ def open_device(config):
     return getattr(device, d["type"])(serial, width=width, height=height, rotate=d["rotation"] // 90)
 
 
-def run_display(config, store, stop):
+def run_display(config, store, stop, radar_service=None):
     d = config["display"]
     if d["type"] == "none":
         return
@@ -99,7 +99,7 @@ def run_display(config, store, stop):
     try:
         dev = open_device(config)
         if d["type"] == "st7796":
-            run_tft(config, store, stop, dev)
+            run_tft(config, store, stop, dev, radar_service)
             return
         codes = d["airports"] or list(dict.fromkeys(
             config["airports"][p] for p in sorted(config["airports"], key=int)))
@@ -139,7 +139,7 @@ def tft_selection(mode, codes, tick, radar_enabled=False):
     return selected, codes[cycle % len(codes)], page
 
 
-def run_tft(config, store, stop, dev):
+def run_tft(config, store, stop, dev, radar_service=None):
     """Poll the sensor independently of page interval; never pause weather or LEDs."""
     from tft_pages import tft_page
     d = config["display"]
@@ -156,7 +156,9 @@ def run_tft(config, store, stop, dev):
     radar_stop = threading.Event()
     active_mode, radar_start, radar_next = None, 0.0, 0.0
     try:
-        if radar_enabled:
+        if radar_enabled and radar_service is not None:
+            radar_cache, radar_error = radar_service.cache, radar_service.error
+        elif radar_enabled:
             try:
                 from radar import make_cache
                 radar_cache = make_cache(config)
@@ -207,7 +209,8 @@ def run_tft(config, store, stop, dev):
                         dev.display(tft_page(dev.size, config, code, store.snapshot(), now, active_mode, page))
                 if active_mode == "radar" and mono >= radar_next:
                     from radar import render
-                    dev.display(render(radar_cache, mono-radar_start, error=radar_error))
+                    dev.display(render(radar_cache, mono-radar_start, error=radar_error,
+                                       animate=config["radar"]["animate"]))
                     radar_next = mono+1
             if level != last_level:
                 dev.set_brightness(level)

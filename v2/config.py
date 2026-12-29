@@ -32,7 +32,7 @@ DISPLAY_MODES = ("decoded", "raw", "both", "summary", "alerts", "status", "rotat
 TFT_MODES = ("decoded", "raw", "summary", "alerts", "status", "radar")
 GUEST_DEFAULTS = {"enabled": False, "title": "METARMap", "access": "local", "port": 8081}
 
-RADAR_DEFAULTS = {"enabled": False, "animate": True, "history_minutes": 30,
+RADAR_DEFAULTS = {"enabled": False, "web_enabled": False, "animate": True, "history_minutes": 30,
                   "region": "auto", "bounds": [-92.2, 40.8, -80.4, 48.1]}
 
 DISPLAY_DEFAULTS = {
@@ -211,6 +211,7 @@ def validate(raw):
         for key, value in RADAR_DEFAULTS.items():
             radar.setdefault(key, deepcopy(value))
         boolean(radar["enabled"], "Radar enabled")
+        boolean(radar["web_enabled"], "Web radar enabled")
         boolean(radar["animate"], "Radar animation")
         integer(radar["history_minutes"], 30, 60, "Radar history (minutes)")
         choice(radar["history_minutes"], (30, 60), "Radar history (minutes)")

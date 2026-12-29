@@ -9,6 +9,7 @@ import time
 
 from config import load
 from guest import start_guest
+from radar_service import RadarService
 from display import run_display
 from led import OFF, Simulated, WS281x, brightness, frame, limit_frame
 from weather import WeatherStore
@@ -42,15 +43,16 @@ def run(config, simulate, test_led=None, test_colors=False):
             LOG.warning("No airports mapped. Open the setup portal before expecting weather LEDs.")
         threading.Thread(target=store.run, args=(ids, config["weather"]["refresh_seconds"], stop),
                          name="weather", daemon=True).start()
+        radar = RadarService(config, stop, physical=not simulate, web=config["guest"]["enabled"])
         try:
-            guest = start_guest(config, store)
+            guest = start_guest(config, store, radar)
             if guest:
                 LOG.info("Read-only guest map at %s (%s access)", guest.url, config["guest"]["access"])
         except OSError as exc:
             LOG.warning("Guest map could not start; LED runtime continues: %s", exc)
         display_thread = None
         if not simulate and config["display"]["type"] != "none":
-            display_thread = threading.Thread(target=run_display, args=(config, store, stop),
+            display_thread = threading.Thread(target=run_display, args=(config, store, stop, radar),
                                               name="display", daemon=True)
             display_thread.start()
         last_scale = None

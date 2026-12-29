@@ -5,3 +5,5 @@
 @media(max-width:650px){main{padding:12px}.side{grid-template-columns:1fr}.categories{min-width:100%;grid-template-columns:repeat(4,minmax(0,1fr))}.total{display:none}.category-tile{padding:8px;gap:4px}.category-tile strong{font-size:20px}.category-label{font-size:11px!important}.health{width:100%}.panel-head{gap:8px;flex-wrap:wrap}.map{height:49vh;min-height:320px}.station-list{max-height:220px}.toggle{font-size:12px}.overview{margin-bottom:12px}}
 
 #alertsLegend{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}.alert-key{display:inline-flex;gap:5px;align-items:center}
+
+.radar-controls{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--border);font-size:13px}.radar-controls label{display:flex;align-items:center;gap:6px}.radar-controls small{flex-basis:100%;color:var(--muted)}#radarLayer{pointer-events:none}
