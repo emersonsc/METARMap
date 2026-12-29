@@ -65,16 +65,24 @@ def frame(config, reports, now, phase, phase_elapsed=0.0):
     return pixels
 
 
-def limit_frame(pixels, config, level):
+def limit_frame(pixels, config, level, presence_factor=1.0):
     """Scale RGB BEFORE output. Model each channel plus per-pixel idle allowance.
+    Apply optional inactivity dimming after the normal current-limited scale.
     This is an estimate, not electrical protection or actual current measurement.
     """
     h = config["hardware"]
     idle = len(pixels) * h["idle_pixel_ma"] / 1000
     per_channel = h["max_pixel_ma"] / 3000
     active = sum(sum(rgb) for rgb in pixels) / 255 * per_channel
-    scale = min(level, max(0, h["led_budget_amps"] - idle) / active) if active else level
-    output = [tuple(int(channel * scale) for channel in rgb) for rgb in pixels]
+    normal_scale = min(level, max(0, h["led_budget_amps"] - idle) / active) if active else level
+    scale = normal_scale * presence_factor
+    if presence_factor < 1:
+        # A normally visible channel stays visible even if its dimmed value
+        # would round to zero. Never exceed its normal, current-limited output.
+        output = [tuple(max(int(channel * scale), 1 if int(channel * normal_scale) > 0 else 0)
+                        for channel in rgb) for rgb in pixels]
+    else:
+        output = [tuple(int(channel * scale) for channel in rgb) for rgb in pixels]
     amps = idle + sum(sum(rgb) for rgb in output) / 255 * per_channel
     return output, amps, scale
 

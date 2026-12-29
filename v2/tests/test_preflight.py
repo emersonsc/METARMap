@@ -73,6 +73,29 @@ class PreflightTests(unittest.TestCase):
         with patch("preflight.urlopen",side_effect=HTTPError("https://example.invalid",429,"rate limit",{},None)):
             with self.assertRaisesRegex(OSError,"429"):AWC().rows("metar",["KOUT"])
 
+    def test_private_board_reflects_presence_dim_without_changing_raw_frames(self):
+        from display_power import PresenceState
+        from virtual_board import BoardView
+        from weather import WeatherStore
+        from radar_service import RadarService
+        import time
+        c=test_config(["KGDW","CXHA","KOUT","KHTL"])
+        c["display"].update(backlight_control=True,sensor="pir",led_dim_on_inactivity=True)
+        presence=PresenceState()
+        store=WeatherStore()
+        radar=RadarService(c,threading.Event())
+        board=BoardView(c,store,radar,presence=presence)
+        normal=board.snapshot()
+        now=time.monotonic()
+        presence.publish(now-c["display"]["dim_after"]-1,now)
+        dim=board.snapshot()
+        self.assertTrue(dim["presence_dimmed"])
+        self.assertEqual(dim["raw_frames"],normal["raw_frames"])
+        for raw, limited, amps, scale in zip(dim["raw_frames"],dim["frames"],dim["amps"],dim["scales"]):
+            self.assertEqual((limited,amps,scale),limit_frame(raw,c,dim["level"],.2))
+        presence.publish(now,now)
+        self.assertFalse(board.snapshot()["presence_dimmed"])
+
     def test_board_frames_match_hardware_renderer(self):
         c=test_config(["KGDW","CXHA","KOUT","KHTL"])
         result=inspect(c,client=FakeAWC())

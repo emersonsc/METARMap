@@ -1,6 +1,37 @@
 """Pure display backlight policy plus an optional digital presence input."""
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from threading import Lock
+
+LED_IDLE_FACTOR = 0.20
+# If the display thread stops sampling, restore normal LEDs rather than latching
+# a stale inactivity state. Screen rendering and sensor polling are normally <1 s.
+PRESENCE_SAMPLE_TIMEOUT = 10
+
+
+class PresenceState:
+    """One sensor owner publishes observations to the LED loop and private view."""
+    def __init__(self):
+        self._lock = Lock()
+        self._last_seen = None
+        self._sample_at = None
+
+    def publish(self, last_seen, sample_at):
+        with self._lock:
+            self._last_seen, self._sample_at = last_seen, sample_at
+
+    def clear(self):
+        self.publish(None, None)
+
+    def led_factor(self, config, monotonic):
+        d = config["display"]
+        if not d.get("led_dim_on_inactivity", False) or d["sensor"] == "none":
+            return 1.0
+        with self._lock:
+            last_seen, sample_at = self._last_seen, self._sample_at
+        if last_seen is None or sample_at is None or monotonic-sample_at > PRESENCE_SAMPLE_TIMEOUT:
+            return 1.0
+        return LED_IDLE_FACTOR if monotonic-last_seen >= d["dim_after"] else 1.0
 
 
 def level_at(config, epoch, monotonic, last_seen):

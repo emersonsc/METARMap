@@ -91,7 +91,7 @@ def open_device(config):
     return getattr(device, d["type"])(serial, width=width, height=height, rotate=d["rotation"] // 90)
 
 
-def run_display(config, store, stop, radar_service=None, telemetry=None):
+def run_display(config, store, stop, radar_service=None, telemetry=None, presence=None):
     d = config["display"]
     if d["type"] == "none":
         return
@@ -99,7 +99,7 @@ def run_display(config, store, stop, radar_service=None, telemetry=None):
     try:
         dev = open_device(config)
         if d["type"] == "st7796":
-            run_tft(config, store, stop, dev, radar_service, telemetry)
+            run_tft(config, store, stop, dev, radar_service, telemetry, presence)
             return
         codes = d["airports"] or list(dict.fromkeys(
             config["airports"][p] for p in sorted(config["airports"], key=int)))
@@ -120,6 +120,8 @@ def run_display(config, store, stop, radar_service=None, telemetry=None):
         LOG.exception("External display is unavailable; continuing without it")
         if telemetry: telemetry(status="display error")
     finally:
+        if presence is not None:
+            presence.clear()
         if dev is not None:
             try:
                 dev.cleanup()
@@ -196,7 +198,7 @@ def preview_selection(config, codes, elapsed):
     raise RuntimeError("Invalid display rotation")
 
 
-def run_tft(config, store, stop, dev, radar_service=None, telemetry=None):
+def run_tft(config, store, stop, dev, radar_service=None, telemetry=None, presence=None):
     """Poll the sensor independently of page interval; never pause weather or LEDs."""
     from tft_pages import tft_page
     d = config["display"]
@@ -253,6 +255,11 @@ def run_tft(config, store, stop, dev, radar_service=None, telemetry=None):
                         LOG.exception("Presence sensor cleanup failed")
                     finally:
                         sensor, last_seen = None, None
+            if presence is not None:
+                if sensor is not None:
+                    presence.publish(last_seen, mono)
+                else:
+                    presence.clear()
             level = level_at(config, now, mono, last_seen)
             if level > 0:
                 if mono >= next_render or last_level == 0:
@@ -286,6 +293,8 @@ def run_tft(config, store, stop, dev, radar_service=None, telemetry=None):
                 last_level = level
             stop.wait(.2)
     finally:
+        if presence is not None:
+            presence.clear()
         radar_stop.set()
         if radar_thread is not None:
             radar_thread.join(timeout=1)

@@ -14,7 +14,7 @@ from urllib.error import HTTPError
 from config import DISPLAY_DEFAULTS, TFT_MODES, defaults, validate
 from display import run_tft, tft_selection, display_selection, preview_selection
 from config import physical_radar_enabled
-from display_power import DigitalPresence, level_at
+from display_power import DigitalPresence, level_at, PresenceState
 from portal import SetupServer
 
 try:
@@ -36,6 +36,7 @@ class ConfigPowerTests(unittest.TestCase):
         for key in DISPLAY_DEFAULTS:
             del c["display"][key]
         self.assertFalse(validate(c)["display"]["backlight_control"])
+        self.assertFalse(validate(c)["display"]["led_dim_on_inactivity"])
         self.assertEqual(validate(c)["display"]["sensor"], "none")
         self.assertEqual(validate(c)["display"]["backlight_pwm_hz"], 500)
 
@@ -55,7 +56,8 @@ class ConfigPowerTests(unittest.TestCase):
                        dict(dc=9), dict(reset=7), dict(dim_after=600, blank_after=600),
                        dict(spi_hz=33000000), dict(backlight_pwm_hz=99), dict(backlight_pwm_hz=1001),
                        dict(backlight_pwm_hz=500.5), dict(type="ssd1306", mode="summary"),
-                       dict(type="ssd1351",backlight_control=True)):
+                       dict(type="ssd1351",backlight_control=True),
+                       dict(led_dim_on_inactivity=True), dict(led_dim_on_inactivity="yes")):
             with self.subTest(change=change):
                 c=tft_config(); c["display"].update(change)
                 with self.assertRaises(ValueError): validate(c)
@@ -76,6 +78,29 @@ class ConfigPowerTests(unittest.TestCase):
         self.assertEqual(level_at(c,night,301,0),.1)
         c["display"]["backlight_control"]=False
         self.assertEqual(level_at(c,night,700,0),1)
+
+    def test_presence_led_factor_blanking_wake_and_sampling_failure(self):
+        c=tft_config(True,"pir")
+        c["display"].update(led_dim_on_inactivity=True, dim_after=10, blank_after=20)
+        c=validate(c)
+        state=PresenceState()
+        self.assertEqual(state.led_factor(c,0),1)
+        state.publish(60,0)  # During PIR warm-up future last_seen prevents early dimming.
+        self.assertEqual(state.led_factor(c,5),1)
+        for now,expected in ((69,1),(70,.2),(80,.2),(100,.2)):
+            state.publish(60,now)
+            self.assertEqual(state.led_factor(c,now),expected)
+        # No heartbeat: fail bright, never hold indefinitely at a stale level.
+        self.assertEqual(state.led_factor(c,111),1)
+        state.publish(112,112)
+        self.assertEqual(state.led_factor(c,112),1)
+        state.publish(112,125)
+        self.assertEqual(state.led_factor(c,125),.2)
+        c["display"]["led_dim_on_inactivity"]=False
+        self.assertEqual(state.led_factor(c,125),1)
+        c["display"]["led_dim_on_inactivity"]=True
+        state.clear()
+        self.assertEqual(state.led_factor(c,125),1)
 
     def test_selection(self):
         codes=["KGDW","KHTL"]
@@ -236,14 +261,18 @@ class TFTTests(unittest.TestCase):
 
     def test_runtime_pir_warmup_dim_blank_wake(self):
         c=tft_config(True,"pir")
-        c["display"].update(screen_schedule=False, dim_after=10, blank_after=25)
+        c["display"].update(screen_schedule=False, dim_after=10, blank_after=25, led_dim_on_inactivity=True)
         c=validate(c)
         times=[0,10,25,59,60,69,70,84,85,86,96,111]
+        presence=PresenceState()
+        led_levels=[]
         class Clock:
             index=0
             def monotonic(self): return times[self.index]
             def is_set(self): return self.index >= len(times)
-            def wait(self, seconds): self.index += 1
+            def wait(self, seconds):
+                led_levels.append((self.monotonic(),presence.led_factor(c,self.monotonic())))
+                self.index += 1
         clock=Clock()
         sensor=Mock()
         sensor.present.side_effect=lambda: clock.monotonic()==86
@@ -259,7 +288,10 @@ class TFTTests(unittest.TestCase):
              patch("display.time.monotonic",side_effect=clock.monotonic), \
              patch("display.time.time",return_value=1797860000), \
              patch("tft_pages.tft_page",return_value=object()):
-            run_tft(c,store,clock,dev)
+            run_tft(c,store,clock,dev,presence=presence)
+        self.assertEqual(led_levels,[(0,1),(10,1),(25,1),(59,1),(60,1),(69,1),(70,.2),
+                                     (84,.2),(85,.2),(86,1),(96,.2),(111,.2)])
+        self.assertEqual(presence.led_factor(c,111),1)  # Cleared on display exit.
         self.assertEqual(levels,[(0,1),(70,.2),(85,0),(86,1),(96,.2),(111,0)])
         self.assertIn(59,renders)
         self.assertNotIn(85,renders)

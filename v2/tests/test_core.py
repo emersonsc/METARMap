@@ -285,6 +285,22 @@ class PowerTests(unittest.TestCase):
         self.assertEqual(scale,1)
         self.assertEqual(output[0],(255,255,255))
 
+    def test_presence_dimming_after_current_limit_and_nonzero_floor(self):
+        c=defaults()
+        raw=[(255,255,255)]*180
+        normal,normal_amps,normal_scale=limit_frame(raw,c,1)
+        dimmed,dim_amps,dim_scale=limit_frame(raw,c,1,.2)
+        self.assertAlmostEqual(dim_scale,normal_scale*.2)
+        self.assertLess(dim_amps,normal_amps)
+        self.assertLessEqual(dim_amps,c["hardware"]["led_budget_amps"])
+        low=[(80,80,80),(0,0,255),OFF]
+        normal,_,_=limit_frame(low,c,.02)
+        dimmed,_,_=limit_frame(low,c,.02,.2)
+        self.assertEqual(dimmed,[(1,1,1),(0,0,1),OFF])
+        self.assertTrue(all(type(v) is int for rgb in dimmed for v in rgb))
+        self.assertTrue(all(a <= b for dim,norm in zip(dimmed,normal) for a,b in zip(dim,norm)))
+        self.assertEqual(limit_frame(low,c,0,.2)[0],[OFF]*3)
+
     def test_zero_brightness_idle(self):
         c=defaults()
         output,amps,_=limit_frame([(255,255,255)]*180,c,0)

@@ -97,11 +97,12 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <label>Presence sensor<select id="sensor"><option value="none">None — always active</option><option value="pir">PIR motion sensor (digital)</option><option value="mmwave">mmWave presence sensor (digital)</option></select></label>
 <div class="fields" id="sensorFields" hidden>
 <label>Sensor GPIO (BCM)<input id="sensorGpio" type="number" min="4" max="27"></label>
-<label>Dim brightness (%)<input id="screenDim" type="number" min="0" max="100"></label>
+<label>Screen dim brightness (%)<input id="screenDim" type="number" min="0" max="100"></label>
 <label>Dim after (seconds)<input id="dimAfter" type="number" min="5" max="86399"></label>
-<label>Blank after (seconds)<input id="blankAfter" type="number" min="6" max="86400"></label>
+<label>Blank screen after (seconds)<input id="blankAfter" type="number" min="6" max="86400"></label>
 </div>
-<small>Digital active-high, 3.3 V-compatible sensor output only. PIR stabilization takes 60 seconds at startup. Presence restores the active screen; airport LEDs remain independent. Start with 500 Hz PWM and 20% dim brightness; lower duty cycles may flicker.</small>
+<div id="ledPresenceRow" hidden><label><input id="ledDimOnInactivity" type="checkbox"> Also dim map LEDs during inactivity</label><small>Dims airport and legend LEDs to 20% of normal scheduled, current-limited brightness at the dim timeout. They remain illuminated when the screen blanks; motion restores normal brightness.</small></div>
+<small>Digital active-high, 3.3 V-compatible sensor output only. PIR stabilization takes 60 seconds at startup. Presence restores the active screen. Start with 500 Hz PWM and 20% dim brightness; lower duty cycles may flicker.</small>
 </div>
 <h3>Hardware-free screen preview</h3>
 <p>Render a sample using the selected orientation, palette and layout. All sample weather is fictional.</p>
@@ -257,7 +258,7 @@ function collect(){
   const tft=c.display.type==="st7796", bl=tft&&checked("backlightControl");
   c.radar={enabled:tft&&displayPages().includes("radar"),web_enabled:checked("radarWebEnabled"),animate:checked("radarAnimate"),history_minutes:num("radarHistory"),region:val("radarRegion"),bounds:["radarWest","radarSouth","radarEast","radarNorth"].map(num)};
 
-  Object.assign(c.display,{spi_hz:num("spiHz"),tft_bgr:checked("tftBgr"),tft_invert:checked("tftInvert"),backlight_control:bl,backlight_gpio:num("backlightGpio"),backlight_pwm_hz:num("backlightPwmHz"),backlight_active_high:val("backlightPolarity")==="high",screen_schedule:checked("screenSchedule"),screen_day:num("screenDay")/100,screen_night:num("screenNight")/100,screen_dim:num("screenDim")/100,sensor:bl?val("sensor"):"none",sensor_gpio:num("sensorGpio"),dim_after:num("dimAfter"),blank_after:num("blankAfter")});
+  Object.assign(c.display,{spi_hz:num("spiHz"),tft_bgr:checked("tftBgr"),tft_invert:checked("tftInvert"),backlight_control:bl,backlight_gpio:num("backlightGpio"),backlight_pwm_hz:num("backlightPwmHz"),backlight_active_high:val("backlightPolarity")==="high",screen_schedule:checked("screenSchedule"),screen_day:num("screenDay")/100,screen_night:num("screenNight")/100,screen_dim:num("screenDim")/100,sensor:bl?val("sensor"):"none",sensor_gpio:num("sensorGpio"),dim_after:num("dimAfter"),blank_after:num("blankAfter"),led_dim_on_inactivity:bl&&val("sensor")!=="none"&&checked("ledDimOnInactivity")});
   Object.assign(c.brightness,{day:num("day")/100,night:num("night")/100,day_start:val("dayStart"),night_start:val("nightStart"),timezone:val("timezone")});
   Object.assign(c.weather,{refresh_seconds:num("refresh"),stale_minutes:num("stale"),expire_minutes:num("expire"),wind_knots:num("wind"),high_wind_knots:num("highwind"),wind_effect:val("effect"),phase_seconds:num("phaseSeconds"),wind_animation:checked("windEnabled"),thunder_animation:checked("thunderEnabled"),gust_always:checked("gustAlways")});
   c.colors=Object.fromEntries(Object.keys(config.colors).map(key=>[key,hexToRgb(val("color_"+key))]));
@@ -323,6 +324,7 @@ function displayProfile(){
  rotationSummary();
  $("backlightFields").hidden=!checked("backlightControl");
  $("sensorFields").hidden=val("sensor")==="none";
+ $("ledPresenceRow").hidden=val("sensor")==="none";
  $("displayInfo").textContent=!p.bus?"No external display.":p.size.join(" × ")+" · "+p.bus.toUpperCase()+(p.experimental?" · Experimental driver; exact panel and backlight require hardware validation.":!p.supported?" · Driver pending; LED map will operate without this screen.":" · Driver integration included; physical testing still required.");
  $("screenPreview").hidden=true;
 }
@@ -434,7 +436,7 @@ function loadForm(){
  set("radarRegion",r.region);set("radarHistory",r.history_minutes);
  ["radarWest","radarSouth","radarEast","radarNorth"].forEach((id,i)=>set(id,r.bounds[i]));
  for(const [id,v] of Object.entries({count:h.led_count,gpio:h.gpio,order:h.order,frequency:h.frequency_hz,legendLocation:config.legend.location,displayType:d.type,rotation:d.rotation,interval:d.interval,address:d.i2c_address,cs:d.spi_cs,dc:d.dc,reset:d.reset,displayAirports:d.airports.join(", "),spiHz:d.spi_hz,backlightGpio:d.backlight_gpio,backlightPwmHz:d.backlight_pwm_hz,backlightPolarity:d.backlight_active_high?"high":"low",screenDay:d.screen_day*100,screenNight:d.screen_night*100,screenDim:d.screen_dim*100,sensor:d.sensor,sensorGpio:d.sensor_gpio,dimAfter:d.dim_after,blankAfter:d.blank_after,day:b.day*100,night:b.night*100,dayStart:b.day_start,nightStart:b.night_start,timezone:b.timezone,budget:h.led_budget_amps,maxma:h.max_pixel_ma,idlema:h.idle_pixel_ma,refresh:w.refresh_seconds,stale:w.stale_minutes,expire:w.expire_minutes,wind:w.wind_knots,highwind:w.high_wind_knots,effect:w.wind_effect,phaseSeconds:w.phase_seconds}))set(id,v);
- for(const [id,v] of Object.entries({windEnabled:w.wind_animation,thunderEnabled:w.thunder_animation,gustAlways:w.gust_always,tftBgr:d.tft_bgr,tftInvert:d.tft_invert,backlightControl:d.backlight_control,screenSchedule:d.screen_schedule}))check(id,v);
+ for(const [id,v] of Object.entries({windEnabled:w.wind_animation,thunderEnabled:w.thunder_animation,gustAlways:w.gust_always,tftBgr:d.tft_bgr,tftInvert:d.tft_invert,backlightControl:d.backlight_control,screenSchedule:d.screen_schedule,ledDimOnInactivity:d.led_dim_on_inactivity}))check(id,v);
  drawColors();
  legendOrder=[...config.legend.items];customPositions={...config.legend.positions};writeMapping(config.airports);drawLegend();displayProfile();show(0);
 }

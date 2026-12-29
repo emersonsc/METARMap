@@ -210,7 +210,7 @@ function drawFrame(frameIndex){
  if(!state)return;
  const colors=($("physical").checked?state.frames:state.raw_frames)[frameIndex];
  $("statAmps").textContent=state.amps[frameIndex].toFixed(2)+" A";
- $("statBrightness").textContent="Output scale "+Math.round(state.scales[frameIndex]*100)+"% · estimate";
+ $("statBrightness").textContent="Output scale "+Math.round(state.scales[frameIndex]*100)+"% · estimate"+(state.presence_dimmed?" · inactivity dimmed":"");
  if(!$("wireView").hidden){
   for(const dot of $("wireView").querySelectorAll("[data-led]"))dot.style.background=rgb(colors[Number(dot.dataset.led)-1]);
  }

@@ -11,6 +11,7 @@ from config import load
 from guest import start_guest
 from radar_service import RadarService
 from display import run_display
+from display_power import PresenceState
 from led import OFF, Simulated, WS281x, brightness, frame, limit_frame
 from weather import WeatherStore
 
@@ -50,22 +51,28 @@ def run(config, simulate, test_led=None, test_colors=False, *, stop=None, contro
                 LOG.info("Read-only guest map at %s (%s access)", guest.url, config["guest"]["access"])
         except OSError as exc:
             LOG.warning("Guest map could not start; LED runtime continues: %s", exc)
+        presence = PresenceState()
         if control is not None:
             from virtual_board import BoardView
             control.guest_status = "running" if guest else "unavailable" if config["guest"]["enabled"] else "disabled"
-            control.attach(BoardView(config, store, radar))
+            control.attach(BoardView(config, store, radar, presence=presence))
         display_thread = None
         if not simulate and config["display"]["type"] != "none":
-            display_thread = threading.Thread(target=run_display, args=(config, store, stop, radar, control.display_update if control else None),
+            display_thread = threading.Thread(target=run_display, args=(config, store, stop, radar, control.display_update if control else None, presence),
                                               name="display", daemon=True)
             display_thread.start()
         last_scale = None
+        last_presence_factor = None
         while not stop.is_set():
-            now = time.time()
-            phase_index, phase_elapsed = divmod(time.monotonic(), config["weather"]["phase_seconds"])
+            now, mono = time.time(), time.monotonic()
+            phase_index, phase_elapsed = divmod(mono, config["weather"]["phase_seconds"])
+            presence_factor = presence.led_factor(config, mono)
+            if config["display"].get("led_dim_on_inactivity") and last_presence_factor != presence_factor:
+                LOG.info("Map LEDs: %s", "inactivity dimming (20% of normal)" if presence_factor < 1 else "normal scheduled brightness")
+                last_presence_factor = presence_factor
             phase = int(phase_index) % 3
             pixels, amps, scale = limit_frame(frame(config, store.snapshot(), now, phase, phase_elapsed),
-                                                config, brightness(config, now))
+                                                config, brightness(config, now), presence_factor)
             diagnostic = control.override(config) if control else None
             if diagnostic is not None:
                 pixels, amps, scale = diagnostic

@@ -11,10 +11,11 @@ from radar_service import RadarService
 
 class BoardView:
     """Read-only view using a supplied weather store and radar worker."""
-    def __init__(self, config, store, radar, locations=None, entries=None):
+    def __init__(self, config, store, radar, locations=None, entries=None, *, presence=None):
         self.id = secrets.token_hex(8)
         self.config = config
         self.store, self.radar = store, radar
+        self.presence = presence
         self.started = time.monotonic()
         metadata = config.get("station_metadata", {})
         self.locations = locations if locations is not None else {
@@ -26,12 +27,13 @@ class BoardView:
         now, mono = time.time(), time.monotonic()
         reports = self.store.snapshot()
         level = brightness(c, now)
+        presence_factor = self.presence.led_factor(c, mono) if self.presence is not None else 1.0
         # Compute animation states using the same functions as physical output.
         phases = [(0,0), (1,0), (1,.25), (2,0)]
         raw_frames, limited_frames, amps, scales = [], [], [], []
         for phase, elapsed in phases:
             raw = frame(c,reports,now,phase,elapsed)
-            limited, estimated, scale = limit_frame(raw,c,level)
+            limited, estimated, scale = limit_frame(raw,c,level,presence_factor)
             raw_frames.append(raw)
             limited_frames.append(limited)
             amps.append(estimated)
@@ -57,7 +59,7 @@ class BoardView:
         return {"id":self.id,"stations":stations,"airports":c["airports"],"legend":legend_positions(c),
                 "colors":c["colors"],"count":c["hardware"]["led_count"],
                 "raw_frames":raw_frames,"frames":limited_frames,"amps":amps,"scales":scales,
-                "level":level,"phase_seconds":phase_seconds,
+                "level":level,"presence_dimmed":presence_factor < 1,"phase_seconds":phase_seconds,
                 "cycle_offset":mono%(3*phase_seconds),"weather":self.store.status(),
                 "display_type":c["display"]["type"],"display_interval":c["display"]["interval"],
                 "now":now,"radar":self.radar.metadata()}

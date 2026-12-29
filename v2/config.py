@@ -58,7 +58,7 @@ DISPLAY_DEFAULTS = {
     "backlight_pwm_hz": 500,
     "screen_schedule": True, "screen_day": 1.0, "screen_night": 0.25,
     "screen_dim": 0.20, "sensor": "none", "sensor_gpio": 23,
-    "dim_after": 300, "blank_after": 600,
+    "dim_after": 300, "blank_after": 600, "led_dim_on_inactivity": False,
 }
 
 
@@ -265,7 +265,7 @@ def validate(raw):
         c["radar"] = {key:radar[key] for key in RADAR_DEFAULTS}
         integer(d["spi_hz"], 1000000, 32000000, "TFT SPI clock")
         integer(d["backlight_pwm_hz"], 100, 1000, "Backlight PWM frequency")
-        for key in ("tft_bgr", "tft_invert", "backlight_control", "backlight_active_high", "screen_schedule"):
+        for key in ("tft_bgr", "tft_invert", "backlight_control", "backlight_active_high", "screen_schedule", "led_dim_on_inactivity"):
             boolean(d[key], key)
         for key in ("screen_day", "screen_night", "screen_dim"):
             number(d[key], 0, 1, key)
@@ -278,6 +278,8 @@ def validate(raw):
             raise ValueError("Managed backlight and presence sensing currently require the ST7796")
         if d["sensor"] != "none" and not d["backlight_control"]:
             raise ValueError("Presence sensing requires verified backlight control")
+        if d["led_dim_on_inactivity"] and (d["sensor"] == "none" or not d["backlight_control"]):
+            raise ValueError("LED inactivity dimming requires a configured presence sensor")
         choice(d["i2c_address"], ("0x3c", "0x3d"), "I2C address")
         choice(d["spi_cs"], (0, 1), "SPI chip select")
         for key in ("dc", "reset"):
