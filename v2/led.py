@@ -48,7 +48,7 @@ def legend_color(config, item, phase, phase_elapsed=0.0):
     w, c = config["weather"], config["colors"]
     base = tuple(c["VFR"])
     if item == "THUNDER":
-        return (lightning_color(base, tuple(c[item]), phase_elapsed) if phase == 1 else base) if w["thunder_animation"] else OFF
+        return (lightning_color(OFF, tuple(c[item]), phase_elapsed) if phase == 1 else OFF) if w["thunder_animation"] else OFF
     if item == "HIGH_WIND":
         return (tuple(c[item]) if phase == 2 else base) if w["wind_animation"] else OFF
     if item == "WIND":

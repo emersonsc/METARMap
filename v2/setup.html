@@ -33,7 +33,7 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 </style>
 </head>
 <body><main>
-<header><div class="mark" aria-hidden="true">✦</div><div><h1>METARMap</h1><small>Local setup · Development preview</small></div><a href="/board" style="margin-left:auto">Virtual board</a></header>
+<header><div class="mark" aria-hidden="true">✦</div><div><h1>METARMap</h1><small id="setupMode">Local setup · Development preview</small></div><a href="/board" style="margin-left:auto" id="boardLink">Virtual board</a></header>
 <div class="layout"><nav id="nav" aria-label="Setup steps"></nav><article class="panel">
 <section data-step="0">
 <h2>LED hardware</h2><p>Count every physical pixel, including airports, the legend and unused positions.</p>
@@ -121,7 +121,7 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <section data-step="3" hidden>
 <h2>Airport assignments</h2><p>Assign a specific LED number to each airport. Reserved legend positions cannot overlap airports.</p>
 <label>LED position and airport ID, one per line<textarea id="assignments" spellcheck="false" placeholder="1, KCAD&#10;2, KHTL&#10;3, KIKW"></textarea></label>
-<details><summary>Import original airports file</summary><p>One station identifier or NULL per line. Import replaces the existing assignments, skipping legend positions while preserving NULL gaps.</p><input type="file" id="airportFile" accept=".txt,.csv,text/plain"><textarea id="importText" placeholder="KCAD&#10;NULL&#10;KHTL"></textarea><label><input id="reverseImport" type="checkbox"> Reverse airport list (last station first)</label><small>Reverses the imported physical sequence, including NULL gaps. Legend order and positions stay unchanged.</small><button id="importButton" type="button">Replace assignments from list</button></details>
+<details><summary>Import original airports file</summary><p>One station identifier or NULL per line. Import replaces the existing assignments, skipping legend positions while preserving NULL gaps.</p><input type="file" id="airportFile" accept=".txt,.csv,text/plain"><textarea id="importText" placeholder="KCAD&#10;NULL&#10;KHTL"></textarea><label><input id="reverseImport" type="checkbox"> Reverse airport list (last station first)</label><small>Reverses the imported physical sequence, including NULL gaps. Legend order and positions stay unchanged.</small><div class="toolbar"><button type="button" id="exampleAirports">Load Great Lakes example (174 airports)</button><button id="importButton" type="button">Replace assignments from list</button></div></details>
 <div id="airportAllocation"></div>
 </section>
 <section data-step="4" hidden>
@@ -172,12 +172,12 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <small>Unrecognized codes must be corrected. No nearby station's weather is substituted. An AWC outage or incomplete check requires a retry rather than marking stations invalid.</small>
 </section>
 <section data-step="6" hidden>
-<h2>Review and save</h2><p>Your checked settings can be saved on this computer. Apply to the virtual board to start or restart a hardware-free simulation; physical hardware is managed separately.</p>
+<h2>Review and save</h2><p id="reviewIntro">Your checked settings can be saved on this computer. Apply to the virtual board to start or restart a hardware-free simulation; physical hardware is managed separately.</p>
 <div id="review"></div>
 <div id="reviewCheck" class="notice"></div>
 <div class="toolbar"><button id="validateButton" type="button">Validate configuration</button><button id="saveOnly" type="button">Save only</button><a href="/board" id="openBoard" hidden target="_blank" rel="noopener">Open virtual board</a><a id="openGuest" hidden target="_blank" rel="noopener">Open guest map</a></div>
 <small id="guestReview"></small>
-<small>The simulator and optional guest service stop when the setup portal exits. It never starts or restarts the physical LED service.</small>
+<small id="applyNote">The simulator and optional guest service stop when the setup portal exits. It never starts or restarts the physical LED service.</small>
 </section>
 <div id="message" role="status" aria-live="polite"></div>
 <div class="actions"><button id="back">Back</button><button class="primary" id="next" disabled>Next</button></div>
@@ -186,7 +186,7 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <script>
 "use strict";
 const $=id=>document.getElementById(id), steps=["LED hardware","Legend","Display","Airports","Weather & power","Weather check","Review & save"];
-let config,token,profiles,legendItems,step=0,legendOrder=[],customPositions={};
+let managed=false,config,token,profiles,legendItems,step=0,legendOrder=[],customPositions={};
 let checkResult=null,checkSignature=null,checking=false,saving=false;
 const session=new PortalSession();
 const labels={VFR:"VFR",MVFR:"MVFR",IFR:"IFR",LIFR:"LIFR",THUNDER:"Thunder/lightning",WIND:"Wind",HIGH_WIND:"High winds",STALE:"Stale data",UNKNOWN:"Unavailable",PARTIAL:"Partial weather (no flight category)"};
@@ -301,13 +301,13 @@ function updateButtons(){
  if(!config)return;
  $("next").disabled=saving||((step===5||step===6)&&!checkReady());
  $("saveOnly").disabled=saving||!checkReady();
- $("guestReview").textContent=checked("guestEnabled")?"Guest map enabled on port "+val("guestPort")+" ("+val("guestAccess")+" access). Save & apply starts a preview; restart the physical runtime to apply there.":"Guest map disabled.";
+ $("guestReview").textContent=checked("guestEnabled")?"Guest map enabled on port "+val("guestPort")+" ("+val("guestAccess")+" access). "+(managed?"Save & apply restarts the physical map.":"Save & apply starts a preview; restart the physical runtime to apply there."):"Guest map disabled.";
  $("reviewCheck").textContent=checkReady()?"Weather check passed. Settings are ready to save.":"Run or repeat the weather check and acknowledge any warnings before saving.";
 }
 function show(i){
  step=i;document.querySelectorAll("[data-step]").forEach(e=>e.hidden=Number(e.dataset.step)!==step);
  [...$("nav").children].forEach((el,j)=>{el.className=step===j?"current":"";el.setAttribute("aria-current",step===j?"step":"false")});
- $("back").disabled=step===0;$("next").textContent=step===steps.length-1?"Save & apply to virtual board":"Next";
+ $("back").disabled=step===0;$("next").textContent=step===steps.length-1?(managed?"Save & apply to physical map":"Save & apply to virtual board"):"Next";
  status();preview();if(step===5)renderCheck();updateButtons();
 }
 async function post(path,data){
@@ -370,15 +370,16 @@ async function runCheck(){
 }
 async function validate(save=false,apply=false){
  if(save&&!checkReady()){status("Run the weather check and acknowledge any warnings first.",true);show(5);return}
+ if(save&&apply&&managed&&!confirm("Apply to the physical LEDs and display now? Confirm your wiring, external fused power and brightness limits are ready."))return;
  saving=save;updateButtons();
  try{
   const result=await post(save?"save":"validate",{config:collect(),check_id:checkResult?.id,acknowledge:checked("ackWeather"),apply_board:apply});
   if(result.board_applied){
    $("openBoard").hidden=false;$("openGuest").hidden=!result.guest_url;
    if(result.guest_url)$("openGuest").href=result.guest_url;
-   status(result.guest_error?"Saved and applied to virtual board. "+result.guest_error:"Saved and applied to the virtual board."+(result.guest_url?" Guest map is running.":"")+" No physical hardware was changed.",!!result.guest_error);
+   status(managed?"Saved. Physical map is restarting automatically. Open the live dashboard to check progress.":result.guest_error?"Saved and applied to virtual board. "+result.guest_error:"Saved and applied to the virtual board."+(result.guest_url?" Guest map is running.":"")+" No physical hardware was changed.",!!result.guest_error);
   }
-  else status(save?"Configuration saved. The virtual board and physical runtime were not restarted.":"Configuration is valid.");
+  else status(save?(result.guest_error?"Configuration saved, but restart could not be requested: "+result.guest_error:managed?"Configuration saved. Apply or restart the map to activate the settings.":"Configuration saved. The virtual board and physical runtime were not restarted."):"Configuration is valid.",!!result.guest_error);
  }catch(e){status(e.message,true)}
  finally{saving=false;updateButtons()}
 }
@@ -394,7 +395,13 @@ function loadForm(){
  legendOrder=[...config.legend.items];customPositions={...config.legend.positions};writeMapping(config.airports);drawLegend();displayProfile();show(0);
 }
 async function init(){
- try{const r=await fetch("/api/config",{cache:"no-store"});const data=await r.json();if(!r.ok)throw Error(data.error);({config,token,displays:profiles,legendItems}=data);session.token=token;
+ try{const r=await fetch("/api/config",{cache:"no-store"});const data=await r.json();if(!r.ok)throw Error(data.error);({config,token,displays:profiles,legendItems}=data);session.token=token;managed=!!data.managed;
+ if(managed){
+  $("setupMode").textContent="Installed Pi · Setup and configuration";
+  $("boardLink").textContent="Live dashboard";$("openBoard").textContent="Open live dashboard";
+  $("reviewIntro").textContent="Save and apply validated settings to the physical map. The service restarts automatically.";
+  $("applyNote").textContent="The Pi's map and guest service run independently of this browser. Only apply after verifying wiring and power settings.";
+ }
  for(const [id,p] of Object.entries(profiles)){const option=document.createElement("option");option.value=id;option.textContent=p.name+(p.supported?"":" (driver pending)");$("displayType").append(option)}
  steps.forEach((name,i)=>{const b=document.createElement("button");b.textContent=(i+1)+". "+name;b.onclick=()=>show(i);$("nav").append(b)});
  loadForm();updateButtons();
@@ -405,6 +412,7 @@ $("back").onclick=()=>show(Math.max(0,step-1));$("validateButton").onclick=()=>v
 $("guestEnabled").onchange=()=>{$("guestFields").hidden=!checked("guestEnabled");updateButtons()};
 $("legendLocation").onchange=drawLegend;$("count").onchange=drawLegend;$("displayType").onchange=()=>{if(val("displayType")==="st7796"){set("rotation",90);set("mode","rotate")}displayProfile()};$("backlightControl").onchange=displayProfile;$("sensor").onchange=displayProfile;$("rotation").onchange=displayProfile;$("radarEnabled").onchange=displayProfile;$("radarWebEnabled").onchange=displayProfile;$("radarRegion").onchange=displayProfile;$("previewPage").onchange=$("previewStation").onchange=()=>{$("screenPreview").hidden=true};$("renderPreview").onclick=renderPreview;$("assignments").oninput=preview;
 ["day","night","budget","maxma","idlema"].forEach(id=>$(id).oninput=preview);
+$("exampleAirports").onclick=async()=>{try{const r=await fetch("/examples/great-lakes-airports.txt");if(!r.ok)throw Error("Example unavailable");set("importText",await r.text());status("Example loaded. Select Reverse only if your physical airport sequence is reversed, then replace assignments.")}catch(e){status(e.message,true)}};
 $("airportFile").onchange=async()=>{const f=$("airportFile").files[0];if(f){if(f.size>200000){status("Airport file is too large",true);return}set("importText",await f.text())}};
 $("importButton").onclick=async()=>{try{if(val("assignments").trim()&&!confirm("Replace existing airport assignments?"))return;const original=val("assignments");set("assignments","");let c;try{c=collect()}finally{set("assignments",original)}const result=await post("import",{config:c,lines:val("importText"),reverse:checked("reverseImport")});writeMapping(result.airports);set("displayAirports","");preview();status("Imported "+Object.keys(result.airports).length+" airport assignments.")}catch(e){status(e.message,true)}};
 init();

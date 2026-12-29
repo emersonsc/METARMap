@@ -2,7 +2,7 @@
 
 A modernization of [Sarah Rueker's original METARMap](https://github.com/prueker/METARMap), preserving the upstream MIT license and history. The original scripts remain at the repository root while the new application is developed in this directory. The ejmmje fork was a reference, not the implementation base.
 
-**Status:** development milestone, not a production installation. Raspberry Pi 3B is the primary target. WS2811 LEDs, a 3.5-inch ST7796, and PIR motion sensing have passed a Raspberry Pi 4 bench integration test; other hardware combinations still require validation. This map is a supplemental visualization, not a flight briefing or a substitute for official aviation weather.
+**Status:** development milestone with an experimental Pi 3/4 installer. Raspberry Pi 4 is the bench-tested target. WS2811 LEDs, a 3.5-inch ST7796, and PIR motion sensing have passed a Raspberry Pi 4 bench integration test; other hardware combinations still require validation. This map is a supplemental visualization, not a flight briefing or a substitute for official aviation weather.
 
 ## What's included
 
@@ -14,7 +14,104 @@ A modernization of [Sarah Rueker's original METARMap](https://github.com/prueker
 - Required setup weather preflight, including station/airport metadata checks and explicit acknowledgment of missing/stale/partial observations.
 - Local virtual board: geographic coordinates, bundled lightweight geographic basemap, LED-chain view, live external display preview and shared weather/current-limiting renderer.
 - Optional read-only guest map, sharing the active weather store without exposing the setup portal.
-- CLI simulation, individual LED and full-chain color tests; sample systemd unit.
+- CLI simulation, individual LED and full-chain color tests; Pi installer, automatic startup, private live dashboard, health and single-LED diagnostics.
+
+## Install on Raspberry Pi (recommended for a dedicated map)
+
+The installer targets Pi 3/4 with Raspberry Pi OS Lite and Python 3.11+.
+It installs the application and Python dependencies in a root-owned release
+under `/opt/metarmap`, creates a restricted `metarmap` setup-service account,
+and enables two systemd services. First boot waits for valid, saved settings
+before touching GPIO. An existing checkout configuration is used as a form
+prefill only, not auto-activated. Existing installed settings at
+`/var/lib/metarmap/config.json` survive updates.
+
+Stop any old manual LED or TFT tests and disable legacy cron/service jobs
+that also claim the same GPIO. Confirm the LEDs have their properly rated,
+fused external supply and common ground. Do not connect or move wires under
+power. Use conservative brightness and a verified current budget.
+
+From your Git checkout of the development branch:
+
+```sh
+cd ~/METARMap
+git pull --ff-only origin v2-development
+cd v2
+sudo bash install.sh
+```
+
+The installer asks before enabling SPI/I2C and disabling onboard PWM audio
+(which conflicts with the WS281x driver). It backs up the boot configuration
+and will request one reboot if the interfaces were changed. It does not
+reboot without your action. Older releases remain under
+`/opt/metarmap/releases/`; rerunning the installer updates the services and
+preserves the saved settings. The service begins running automatically at
+every boot, and systemd restarts it after an unexpected exit. To update,
+pull the development branch again and rerun the same installer.
+
+### First-run setup and remote administration
+
+The setup/administration listener is bound to the Pi's loopback interface;
+SSH authentication provides remote access without exposing an unauthenticated
+hardware-control port to the network. On your computer, open PowerShell or
+a terminal (replace the username and host if needed):
+
+```sh
+ssh -L 8080:127.0.0.1:8080 -L 8081:127.0.0.1:8081 YOUR_USER@YOUR_PI
+```
+
+Keep that SSH connection open while using the wizard or live dashboard:
+
+- Setup: http://127.0.0.1:8080/
+- Live dashboard: http://127.0.0.1:8080/board
+- Guest map, if enabled with default port 8081: http://127.0.0.1:8081/
+
+The guest listener can separately be enabled for trusted LAN visitors. It
+never exposes health, diagnostics, restart or configuration endpoints. If
+you change the guest port, adjust forwarding accordingly. Do not forward
+either development web listener to the public Internet.
+
+Complete the setup and weather preflight, then select **Save & apply to
+physical map** and confirm hardware power and wiring. The application
+restarts itself through systemd (normally a few seconds). **Save only**
+does not restart immediately, but the saved settings take effect on the
+next runtime restart or boot. Both services run after closing the browser
+or SSH connection.
+
+The private live dashboard uses the same physical runtime's weather store
+and radar cache, not a second simulator. Its geographic and LED-chain
+views render the expected weather output (not optical measurements of the
+LEDs); the screen view shows the latest successfully rendered physical TFT
+frame and reported backlight level. The health section shows system CPU
+temperature/usage/load, RAM, process RAM, disk space, uptime, backlight and
+when available Raspberry Pi firmware undervoltage/throttling flags. Flags
+from earlier events since boot are distinct from current events. These are
+not measurements of LED supply voltage or current.
+
+Select an LED or airport and choose its test color. The test replaces the
+LED frame with a single lit pixel for ten seconds, capped at 20% or the
+configured daytime level (whichever is lower) and the normal estimated
+current limit. Click **Resume weather** to cancel immediately. Weather,
+radar, screen and guest updates continue. The live weather rendering remains
+visible on the board even when a physical diagnostic is active.
+
+**Restart physical map** applies the current saved settings and restarts
+the runtime, without rebooting Linux. The setup user cannot execute shell
+commands as root; the private Unix socket only accepts fixed validated
+operations. The guest service is separate and read-only.
+
+Useful troubleshooting commands:
+
+```sh
+sudo systemctl status metarmap metarmap-portal --no-pager
+sudo journalctl -u metarmap -u metarmap-portal -n 80 --no-pager
+sudo journalctl -u metarmap -f
+free -h
+```
+
+The new installer, startup workflow and physical-dash bridge must still be
+validated on the actual Pi. The development automated tests use fake
+hardware and weather.
 
 ## Try the setup wizard without hardware
 
@@ -33,7 +130,7 @@ cd METARMap/v2
 python3 portal.py --config config.json
 ```
 
-Browse to http://localhost:8080 on your computer. Do not expose the development setup server to the Internet or run it as root. It saves a local JSON data file, not executable code. **Save & apply to virtual board** starts/restarts only the portal's own GPIO-free simulator. Changes to the physical LED service still require a separate manual restart. **Save only** writes the file without restarting either process. It is not a physical hardware-control dashboard yet.
+Browse to http://localhost:8080 on your computer. Do not expose the development setup server to the Internet or run it as root. It saves a local JSON data file, not executable code. **Save & apply to virtual board** starts/restarts only the portal's own GPIO-free simulator. **Save only** writes the file without restarting either process. For physical-map control, use the installed services below instead of launching a second desktop portal.
 
 ### Mapping your chart
 
@@ -43,7 +140,7 @@ Browse to http://localhost:8080 on your computer. Do not expose the development 
 4. Enter one mapping per line, for example `1, KCAD`. Alternatively, paste the old `airports` file (one station or NULL per line) and import. Import replaces the assignments, preserves NULL gaps and skips reserved legend positions. Select **Reverse airport list (last station first)** when wiring from the opposite end of an existing sequence; NULL slots are reversed with the airports and legend positions stay unchanged. Editing the legend will not move existing airport assignments; correct any conflicts before saving.
 5. Configure brightness, thresholds and the LED current budget. In the same step, optionally enable the read-only guest map and choose its title, port and access scope.
 6. Run the weather service check. Resolve codes not recognized by AWC. Review and acknowledge warnings about recognized stations with partial, stale, expired or unavailable observations.
-7. Choose **Save only** or **Save & apply to virtual board**.
+7. Choose **Save only** or **Save & apply**. On the installed Pi this restarts the physical map; on a manual desktop portal it starts the virtual board.
 
 Use `config.json` only after saving through the portal. The [Great Lakes example](examples/great-lakes-airports.txt) contains the original 174-station sequence (KGDW at airport position 154) and can be imported rather than assigned manually. For a legend-first board with the airport chain wired backward, set total LEDs to 174 plus the number of physical legend pixels, choose Beginning, and import the same file with Reverse checked. With seven legend pixels, LED 8 is CYZE, LED 9 is KDRM, LED 28 is KGDW, and LED 181 is KMLI. The original source list is not modified.
 
@@ -89,7 +186,7 @@ The bundled basemap is derived from Natural Earth's public-domain 1:110m land, i
 
 - Cyan (RGB 0, 255, 255) means a **fresh report with usable weather but no official flight category** (for example Harrow/CXHA). It does not imply VFR or safe flying conditions. Gray means unavailable/expired data; orange means stale data.
 - The partial-report color is editable in Weather & power, along with all other palette colors. The optional Partial weather legend indicator is not selected by default, so existing mappings and seven-position legends are not moved. For eight legend indicators and 174 stations, use 182 physical LEDs if the chart has no other unused LEDs.
-- A fresh partial report retains wind and reported lightning alerts, just like a categorized METAR. Defaults: wind/gusts at 15 kt blink the base color, 25 kt or greater alternate with yellow; a reported thunder/lightning event uses a brief configurable-color (white by default) double pulse in its own phase (subject to the selected phase length). Between alerts the base color remains visible. Wind fade/blink and thresholds, alert colors, phase length, and alert enable/disable controls are configurable. Older saved wind settings are retained. Stale/unknown observations do not trigger alerts. This is based on reported METAR weather, not live lightning detection.
+- The dedicated Thunder legend LED uses white pulses against black as bench-tested; airport indicators retain their base category between alerts. A fresh partial report retains wind and reported lightning alerts, just like a categorized METAR. Defaults: wind/gusts at 15 kt blink the base color, 25 kt or greater alternate with yellow; a reported thunder/lightning event uses a brief configurable-color (white by default) double pulse in its own phase (subject to the selected phase length). Between alerts the base color remains visible. Wind fade/blink and thresholds, alert colors, phase length, and alert enable/disable controls are configurable. Older saved wind settings are retained. Stale/unknown observations do not trigger alerts. This is based on reported METAR weather, not live lightning detection.
 - The decoded display retains available wind, temperature, dew point and sea-level pressure data. Missing visibility is shown as unavailable rather than clear. Older saved palettes are automatically extended with the new color without altering other settings.
 
 ## 3.5-inch ST7796 TFT
@@ -227,12 +324,12 @@ sudo .venv/bin/python metarmap.py --test-colors
 sudo .venv/bin/python metarmap.py
 ```
 
-The tests use the configured daytime brightness and enforce the same estimated current budget as the weather display. Both end by clearing the LEDs. The systemd unit is a **deployment example**, not installed automatically: install root-owned application files in /opt/metarmap/v2, a root-owned venv in /opt/metarmap/.venv, and a validated config at /etc/metarmap/config.json before enabling it. No unprivileged user should be able to modify code run as root. Do not run the legacy scripts and the v2 service at the same time.
+The tests use the configured daytime brightness and enforce the same estimated current budget as the weather display. Both end by clearing the LEDs. Do not run the legacy scripts or manual test commands while the installed physical service is operating. Stop the installed service before a manual hardware test, and restart it afterward.
 
 ## Still to implement / validate
 
 - Full integrated Pi 4 test with LEDs, live weather, TFT and PIR; individual Pi 4 TFT/PIR tests passed. Other OLED/TFT modules and Pi 3B still need physical validation.
-- Authenticated LAN management portal, functional live LED mapping/test controls, live configuration reload and a native installer/updater.
+- Direct authenticated HTTPS LAN management (currently admin uses SSH forwarding), physical map remapping workflows and further installer validation.
 - Sunrise/sunset schedules, OLED burn-in mitigation, persistent weather cache, TAF and MQTT.
 - Browser visual QA on Windows and Pi performance/physical dependency verification. Virtual geographic board, LED-chain simulation, and local/trusted-LAN guest hosting are implemented; custom chart upload/calibration and external publication remain planned.
 
@@ -250,7 +347,7 @@ The core app is fully usable without guest hosting, a custom chart or an externa
 
 On Windows, this uses the same hardware-free simulator and cached weather as the local virtual board. On the Pi, the ordinary LED runtime (`metarmap.py`) hosts the guest view using its own active weather store. It does not need the setup portal running. Stop the simulator before starting the physical runtime with the same guest port; otherwise the guest listener cannot bind. A port conflict is logged/reported without stopping the LED runtime.
 
-To change or disable it, edit the same setting in the wizard. Save & apply updates the simulator and its guest listener; save only changes the file. Restart the physical runtime to apply saved changes there. Stopping the virtual board or its portal stops its guest listener too.
+To change or disable it, edit that setting in the wizard. Save & apply on the installed Pi restarts the physical map and its guest service. Closing the admin browser or restarting the admin portal does not stop the physical map. In the desktop-only simulator, Save & apply restarts that simulator and its guest listener.
 
 ### What visitors can see
 

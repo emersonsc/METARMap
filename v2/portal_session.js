@@ -39,7 +39,7 @@ class PortalSession {
    if(this.token===prior)await this.refresh();
    // Only idempotent board reads may be retried automatically. Never
    // automatically repeat a save, stop, import or weather-check start.
-   if(route==="board/state"||route==="board/screen"||route==="board/radar/frame")return this.send(route,data,this.token);
+   if(route==="board/state"||route==="board/screen"||route==="board/radar/frame"||route==="runtime/health")return this.send(route,data,this.token);
    const error=Error("The local portal session changed. Retry this action.");
    error.code=403;error.reason="session_renewed";throw error;
   }

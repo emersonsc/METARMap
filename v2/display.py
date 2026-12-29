@@ -91,7 +91,7 @@ def open_device(config):
     return getattr(device, d["type"])(serial, width=width, height=height, rotate=d["rotation"] // 90)
 
 
-def run_display(config, store, stop, radar_service=None):
+def run_display(config, store, stop, radar_service=None, telemetry=None):
     d = config["display"]
     if d["type"] == "none":
         return
@@ -99,7 +99,7 @@ def run_display(config, store, stop, radar_service=None):
     try:
         dev = open_device(config)
         if d["type"] == "st7796":
-            run_tft(config, store, stop, dev, radar_service)
+            run_tft(config, store, stop, dev, radar_service, telemetry)
             return
         codes = d["airports"] or list(dict.fromkeys(
             config["airports"][p] for p in sorted(config["airports"], key=int)))
@@ -114,11 +114,13 @@ def run_display(config, store, stop, radar_service=None):
             image = page_image(dev.size, dev.mode != "1", config, code,
                                store.snapshot().get(code), time.time(), raw, page)
             dev.display(image.convert(dev.mode))
+            if telemetry: telemetry(image=image, level=1.0)
             tick += 1
             stop.wait(d["interval"])
     except Exception:
         # Display failure must never terminate the LED / weather engine.
         LOG.exception("External display is unavailable; continuing without it")
+        if telemetry: telemetry(status="display error")
     finally:
         if dev is not None:
             try:
@@ -139,7 +141,7 @@ def tft_selection(mode, codes, tick, radar_enabled=False):
     return selected, codes[cycle % len(codes)], page
 
 
-def run_tft(config, store, stop, dev, radar_service=None):
+def run_tft(config, store, stop, dev, radar_service=None, telemetry=None):
     """Poll the sensor independently of page interval; never pause weather or LEDs."""
     from tft_pages import tft_page
     d = config["display"]
@@ -206,14 +208,19 @@ def run_tft(config, store, stop, dev, radar_service=None):
                         if config["radar"]["animate"]:
                             next_render = max(next_render, mono+config["radar"]["history_minutes"]//6+2)
                     else:
-                        dev.display(tft_page(dev.size, config, code, store.snapshot(), now, active_mode, page))
+                        image = tft_page(dev.size, config, code, store.snapshot(), now, active_mode, page)
+                        dev.display(image)
+                        if telemetry: telemetry(image=image)
                 if active_mode == "radar" and mono >= radar_next:
                     from radar import render
-                    dev.display(render(radar_cache, mono-radar_start, error=radar_error,
-                                       animate=config["radar"]["animate"]))
+                    image = render(radar_cache, mono-radar_start, error=radar_error,
+                                   animate=config["radar"]["animate"])
+                    dev.display(image)
+                    if telemetry: telemetry(image=image)
                     radar_next = mono+1
             if level != last_level:
                 dev.set_brightness(level)
+                if telemetry: telemetry(level=level)
                 LOG.info("Screen brightness %.0f%%", level * 100)
                 last_level = level
             stop.wait(.2)

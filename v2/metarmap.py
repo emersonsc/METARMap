@@ -17,8 +17,8 @@ from weather import WeatherStore
 LOG = logging.getLogger("metarmap")
 
 
-def run(config, simulate, test_led=None, test_colors=False):
-    stop = threading.Event()
+def run(config, simulate, test_led=None, test_colors=False, *, stop=None, control=None):
+    stop = stop if stop is not None else threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     output = (Simulated if simulate else WS281x)(config)
@@ -43,16 +43,20 @@ def run(config, simulate, test_led=None, test_colors=False):
             LOG.warning("No airports mapped. Open the setup portal before expecting weather LEDs.")
         threading.Thread(target=store.run, args=(ids, config["weather"]["refresh_seconds"], stop),
                          name="weather", daemon=True).start()
-        radar = RadarService(config, stop, physical=not simulate, web=config["guest"]["enabled"])
+        radar = RadarService(config, stop, physical=not simulate, web=config["guest"]["enabled"] or control is not None)
         try:
             guest = start_guest(config, store, radar)
             if guest:
                 LOG.info("Read-only guest map at %s (%s access)", guest.url, config["guest"]["access"])
         except OSError as exc:
             LOG.warning("Guest map could not start; LED runtime continues: %s", exc)
+        if control is not None:
+            from virtual_board import BoardView
+            control.guest_status = "running" if guest else "unavailable" if config["guest"]["enabled"] else "disabled"
+            control.attach(BoardView(config, store, radar))
         display_thread = None
         if not simulate and config["display"]["type"] != "none":
-            display_thread = threading.Thread(target=run_display, args=(config, store, stop, radar),
+            display_thread = threading.Thread(target=run_display, args=(config, store, stop, radar, control.display_update if control else None),
                                               name="display", daemon=True)
             display_thread.start()
         last_scale = None
@@ -62,6 +66,9 @@ def run(config, simulate, test_led=None, test_colors=False):
             phase = int(phase_index) % 3
             pixels, amps, scale = limit_frame(frame(config, store.snapshot(), now, phase, phase_elapsed),
                                                 config, brightness(config, now))
+            diagnostic = control.override(config) if control else None
+            if diagnostic is not None:
+                pixels, amps, scale = diagnostic
             if last_scale is None or abs(last_scale - scale) > 0.05:
                 LOG.info("LED brightness %.1f%%, estimated current %.2f A", scale*100, amps)
                 last_scale = scale

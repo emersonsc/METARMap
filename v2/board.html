@@ -11,22 +11,24 @@ button,select{font:inherit;color:inherit;background:#20333e;border:1px solid #52
 @media(max-width:900px){.dashboard{grid-template-columns:1fr}.side{grid-template-columns:repeat(2,minmax(0,1fr))}.map{height:55vh;min-height:350px}}@media(max-width:570px){main{padding:12px}.side{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.stat{padding:8px}.stat strong{font-size:18px}.map{min-height:340px}.panel-head{padding:12px}.wire{grid-template-columns:repeat(auto-fill,minmax(59px,1fr))}}
 
 .radar-controls{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line);font-size:13px}.radar-controls label{display:flex;align-items:center;gap:6px}.radar-controls small{flex-basis:100%;color:var(--muted)}#radarLayer{pointer-events:none}
+.health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;padding:12px 16px}.health-metric{background:#182730;border:1px solid var(--line);border-radius:7px;padding:9px;min-width:0}.health-metric strong{display:block;font-size:16px;overflow-wrap:anywhere}.diag-head{border-top:1px solid var(--line);padding-top:12px;margin:4px 0 10px}.diag-head small{display:block;margin-top:4px}#testStatus{margin-top:8px}#diagnostics select{margin-top:4px}
 </style>
 </head>
 <body><main>
-<header><div class="title"><div class="mark" aria-hidden="true">✦</div><div><h1>METARMap</h1><small>Virtual board · Local hardware-free simulator</small></div></div><div class="toolbar"><a href="/">Setup wizard</a><button id="stop" disabled>Stop virtual board</button></div></header>
+<header><div class="title"><div class="mark" aria-hidden="true">✦</div><div><h1>METARMap</h1><small id="boardMode">Virtual board · Local hardware-free simulator</small></div></div><div class="toolbar"><a href="/">Setup wizard</a><button id="stop" disabled>Stop virtual board</button><button id="restart" hidden>Restart physical map</button></div></header>
 <div id="status" class="status" role="status" aria-live="polite"><span>Connecting to local board…</span></div>
-<div id="empty" class="panel placeholder" hidden><h2>No virtual board is running</h2><p>Open the setup wizard, run the weather check, then select <b>Save &amp; apply to virtual board</b>.</p><p><a href="/">Open setup wizard</a></p></div>
+<section id="healthPanel" class="panel" hidden style="margin-bottom:16px"><div class="panel-head"><h2>System health</h2><small id="runtimeHealth">Connecting to physical runtime…</small></div><div class="health-grid" id="healthMetrics"></div></section>
+<div id="empty" class="panel placeholder" hidden><h2 id="emptyTitle">No virtual board is running</h2><p id="emptyText">Open the setup wizard, run the weather check, then select <b>Save &amp; apply to virtual board</b>.</p><p><a href="/">Open setup wizard</a></p></div>
 <div id="dashboard" hidden>
 <div class="stats"><div class="stat"><small>Airport stations</small><strong id="statAirports">—</strong></div><div class="stat"><small>Total LED positions</small><strong id="statLeds">—</strong></div><div class="stat"><small>Estimated LED output</small><strong id="statAmps">—</strong><small id="statBrightness"></small></div></div>
 <div class="dashboard">
-<section class="panel"><div class="panel-head"><h2>Virtual map</h2><div class="toolbar"><button id="geoTab" aria-pressed="true">Geographic</button><button id="wireTab" aria-pressed="false">LED chain</button></div><label class="row"><input type="checkbox" id="physical"> Simulate configured brightness</label></div>
+<section class="panel"><div class="panel-head"><h2>Virtual map</h2><div class="toolbar"><button id="geoTab" aria-pressed="true">Geographic</button><button id="wireTab" aria-pressed="false">LED chain</button></div><label class="row"><input type="checkbox" id="physical"> Preview configured brightness</label></div>
 <div id="geoView"><div class="map" id="map"><canvas id="base" aria-hidden="true"></canvas><canvas id="radarLayer" aria-hidden="true"></canvas><canvas id="markers" aria-label="Geographic map of stations. Select a station using the station selector."></canvas><div class="map-controls"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="fit">Fit</button></div></div><div id="radarControls" class="radar-controls" hidden><label><input id="radarShow" type="checkbox"> Show radar</label><label>Opacity <input id="radarOpacity" type="range" min="15" max="100" value="65" aria-label="Radar opacity"></label><label><input id="radarLoop" type="checkbox"> Animate radar</label><small id="radarStatus" role="status"></small></div><div id="mapCaption" class="map-caption">Coordinates from AWC. Basemap: Natural Earth.</div></div>
 <div class="wire" id="wireView" hidden></div>
 <div id="legend" class="legend"></div>
 </section>
 <aside class="side">
-<section class="panel"><div class="panel-head"><h2>Station detail</h2></div><div class="panel-body detail"><label for="station">Select airport or LED</label><select id="station"></select><div id="stationDetail"></div><div class="raw" id="rawReport" hidden></div></div></section>
+<section class="panel"><div class="panel-head"><h2>Station detail</h2></div><div class="panel-body detail"><label for="station">Select airport or LED</label><select id="station"></select><div id="stationDetail"></div><div class="raw" id="rawReport" hidden></div><div id="diagnostics" hidden><div class="diag-head"><h3>LED diagnostics</h3><small>Temporarily replaces physical weather lights; live data continues.</small></div><label for="testColor">Test color</label><select id="testColor"><option value="white">White</option><option value="red">Red</option><option value="green">Green</option><option value="blue">Blue</option></select><div class="toolbar" style="margin-top:8px"><button id="testLed">Test selected LED</button><button id="cancelLed">Resume weather</button></div><p id="testStatus" class="muted" role="status"></p></div></div></section>
 <section class="panel"><div class="panel-head"><h2>External display</h2><small id="screenType"></small></div><div class="panel-body"><img class="screen" id="screen" hidden alt="Live rendering of configured external display"><p id="screenMessage" class="screen-placeholder">Waiting for board…</p></div></section>
 </aside></div></div>
 <footer>Supplemental visualization only — not for navigation or flight planning. Colors and animations use METAR reports, not live lightning detection. Geographic basemap is not an aeronautical sectional.</footer>
@@ -37,7 +39,7 @@ button,select{font:inherit;color:inherit;background:#20333e;border:1px solid #52
 "use strict";
 const $=id=>document.getElementById(id);
 const labels={VFR:"VFR",MVFR:"MVFR",IFR:"IFR",LIFR:"LIFR",PARTIAL:"Partial",STALE:"Stale",UNKNOWN:"No data",THUNDER:"Thunder/lightning",WIND:"Wind",HIGH_WIND:"High wind"};
-let geometry,state,selected="",boardKey="",mapKey="",fitKey="",syncTime=0,connected=false,forceFrame=true,prevFrame=-1,screenDue=0,zoom=1,centerLat=0,centerLon=0,bounds=null,points=[],drag=null,basemapFailed=false;
+let managed=false,geometry,state,selected="",boardKey="",mapKey="",fitKey="",syncTime=0,connected=false,forceFrame=true,prevFrame=-1,screenDue=0,zoom=1,centerLat=0,centerLon=0,bounds=null,points=[],drag=null,basemapFailed=false;
 const session=new PortalSession();
 let pollTimer=null,pollBusy=false,failures=0;
 const base=$("base"), overlay=$("markers"), bctx=base.getContext("2d"),ctx=overlay.getContext("2d");
@@ -55,6 +57,41 @@ function setStatus(message,error=false,extra=""){
 async function post(route,data={}){
  return session.post(route,data);
 }
+function setManaged(){
+ managed=true;$("boardMode").textContent="Live physical map · Administration";
+ $("stop").hidden=true;$("restart").hidden=false;$("healthPanel").hidden=false;
+ $("emptyTitle").textContent="Physical map not ready";
+ $("emptyText").textContent="Complete setup and save & apply. The service will start or restart automatically.";
+}
+function timeSpan(seconds){
+ if(seconds==null)return "—";
+ const mins=Math.floor(seconds/60),days=Math.floor(mins/1440),hours=Math.floor(mins/60)%24;
+ return (days?days+"d ":"")+(hours?hours+"h ":"")+(mins%60)+"m";
+}
+function renderHealth(h){
+ if(!h)return;
+ $("runtimeHealth").textContent="Runtime: "+h.state+" · Display: "+h.display_status+" · Guest: "+h.guest_status;
+ const val=(n,suffix)=>n==null?"Unavailable":n+suffix;
+ const stats=[
+ ["CPU temperature",val(h.cpu_temp_c," °C")],
+ ["CPU utilization",val(h.cpu_percent,"%")],
+ ["Load (1 min)",h.load_1m==null?"Unavailable":h.load_1m+" / "+(h.cpu_count||"?")+" cores"],
+ ["System memory",h.memory_available_mb==null?"Unavailable":Math.max(0,h.memory_total_mb-h.memory_available_mb)+" / "+h.memory_total_mb+" MB"],
+ ["Map process RAM",val(h.process_rss_mb," MB")],
+ ["Disk free",h.disk_free_mb==null?"Unavailable":(h.disk_free_mb/1024).toFixed(1)+" GB"],
+ ["Pi uptime",timeSpan(h.uptime_seconds)],["Map uptime",timeSpan(h.runtime_seconds)],
+ ["Backlight",h.screen_level==null?"Unavailable":Math.round(h.screen_level*100)+"%"],
+ ["Pi power",h.undervoltage==null?"Unavailable":h.undervoltage?"Undervoltage now":h.undervoltage_occurred?"Undervoltage since boot":"No undervoltage flags"],
+ ["CPU throttle",h.throttled==null?"Unavailable":h.throttled?"Throttled now":h.throttled_occurred?"Throttled since boot":"No throttle flags"]];
+ const box=$("healthMetrics");box.replaceChildren();
+ for(const [label,value] of stats){const cell=document.createElement("div");cell.className="health-metric";const small=document.createElement("small");small.textContent=label;const strong=document.createElement("strong");strong.textContent=value;cell.append(small,strong);box.append(cell)}
+ $("testStatus").textContent=h.diagnostic?"Testing LED "+h.diagnostic.position+" ("+h.diagnostic.color+"), "+Math.ceil(h.diagnostic.remaining_seconds)+"s remaining.":"Weather output active. Each test lasts 10 seconds (limited brightness).";
+ $("cancelLed").disabled=!h.diagnostic;
+ $("testLed").disabled=h.state!=="running";
+}
+$("restart").onclick=async()=>{if(!confirm("Restart the physical map and apply the saved settings?"))return;try{await post("runtime/restart");setStatus("Restart requested; reconnecting automatically.")}catch(e){setStatus(e.message,true)}};
+$("testLed").onclick=async()=>{try{await post("runtime/test",{position:Number(selected),color:$("testColor").value});$("testStatus").textContent="Testing LED "+selected+" for 10 seconds…";forceFrame=true}catch(e){$("testStatus").textContent=e.message}};
+$("cancelLed").onclick=async()=>{try{await post("runtime/cancel-test");$("testStatus").textContent="Weather output resumed."}catch(e){$("testStatus").textContent=e.message}};
 function dateText(epoch){return epoch?new Date(epoch*1000).toISOString().replace("T"," ").slice(0,16)+" UTC":"None"}
 function buildBoard(){
  const old=selected;
@@ -223,8 +260,8 @@ async function updateScreen(){
  $("screenType").textContent=state.display_type==="none"?"Disabled":state.display_type.toUpperCase();
  if(state.display_type==="none"){$("screen").hidden=true;$("screenMessage").hidden=false;$("screenMessage").textContent="No external display selected.";return}
  if(performance.now()<screenDue)return;
- screenDue=performance.now()+Math.max(3000,state.display_interval*1000);
- try{const image=await post("board/screen");$("screen").src=image.image;$("screen").hidden=false;$("screenMessage").hidden=true}
+ screenDue=performance.now()+(managed?2000:Math.max(3000,state.display_interval*1000));
+ try{const image=await post("board/screen");$("screen").src=image.image;$("screen").hidden=false;$("screen").style.filter=managed&&image.screen_level!=null?"brightness("+image.screen_level+")":"";$("screenMessage").hidden=true}
  catch(e){$("screen").hidden=true;$("screenMessage").hidden=false;$("screenMessage").textContent=e.message}
 }
 function schedulePoll(delay){
@@ -242,7 +279,8 @@ async function poll(){
  try{
   const next=await post("board/state");
   state=next;syncTime=performance.now();connected=true;failures=0;
-  $("dashboard").hidden=false;$("empty").hidden=true;$("stop").disabled=false;
+  if(state.managed){setManaged();renderHealth(state.health);$("diagnostics").hidden=false}
+  $("dashboard").hidden=false;$("empty").hidden=true;$("stop").disabled=managed;
   const key=JSON.stringify([state.id,state.airports,state.legend,state.count,state.display_type]);
   const coords=JSON.stringify(Object.entries(state.stations).map(([id,s])=>[id,s.location]));
   if(key!==boardKey){boardKey=key;buildBoard();screenDue=0;fitKey=""}
@@ -251,13 +289,17 @@ async function poll(){
   radarOverlay.update(state.radar);
   updateLegend();updateDetail();forceFrame=true;
   const health=state.weather;
-  const message=health.error?(health.partial?"AWC partial update — successful batches applied; remaining stations retain last observations: ":"AWC update failed — using last observations: ")+health.error:"Weather service connected · Virtual board active";
+  const message=health.error?(health.partial?"AWC partial update — successful batches applied; remaining stations retain last observations: ":"AWC update failed — using last observations: ")+health.error:(health.last_success?"Weather service connected · ":"Waiting for first weather update · ")+(managed?"Physical map active":"Virtual board active");
   const timing=health.error?"Last successful batch: "+dateText(health.last_success)+" · Last complete retrieval: "+dateText(health.last_complete):"Last complete retrieval: "+dateText(health.last_complete??health.last_success);
   setStatus(message,!!health.error,timing);
   await updateScreen();
  }catch(e){
   connected=false;radarOverlay.update(state?.radar,false);$("stop").disabled=true;
-  if(e.code===409){
+  if(managed){
+   $("dashboard").hidden=true;$("empty").hidden=false;
+   try{renderHealth(await post("runtime/health"));}catch(err){$("runtimeHealth").textContent=err.message}
+   setStatus(e.message,e.code!==409);delay=3000;
+  }else if(e.code===409){
    // The previous simulator was not persisted across a process restart.
    failures=0;delay=5000;state=null;radarOverlay.update(null);boardKey="";$("empty").hidden=false;$("dashboard").hidden=true;
    setStatus("No virtual board is running. Open the setup wizard to apply settings.");
@@ -270,6 +312,7 @@ async function poll(){
 }
 async function init(){
  try{
+  const response=await fetch("/api/session",{cache:"no-store"});const info=await response.json();if(!response.ok)throw Error(info.error);session.token=info.token;if(info.managed)setManaged();
   fetch("/basemap.json").then(r=>{if(!r.ok)throw Error("Basemap unavailable");return r.json()}).then(d=>{geometry=d;drawBase()}).catch(()=>{basemapFailed=true;drawBase()});
   setInterval(animate,50);await poll();
  }catch(e){setStatus(e.message,true)}

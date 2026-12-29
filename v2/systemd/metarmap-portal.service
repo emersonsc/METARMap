@@ -1,0 +1,23 @@
+[Unit]
+Description=METARMap local setup and administration
+Wants=metarmap.service
+After=metarmap.service
+
+[Service]
+Type=simple
+User=metarmap
+Group=metarmap
+WorkingDirectory=/opt/metarmap/current/v2
+StateDirectory=metarmap
+StateDirectoryMode=0750
+UMask=0027
+ExecStart=/opt/metarmap/current/.venv/bin/python -u portal.py --config /var/lib/metarmap/config.json --seed-config /var/lib/metarmap/seed.json --runtime-socket /run/metarmap/control.sock
+Restart=on-failure
+RestartSec=4
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

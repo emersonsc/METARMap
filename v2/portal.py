@@ -13,6 +13,7 @@ import time
 from preflight import CHECK_TTL, fingerprint, inspect
 from virtual_board import VirtualBoard
 from guest import start_guest
+from runtime_control import call as runtime_call, ControlError
 
 from config import DISPLAYS, LEGEND_ITEMS, defaults, import_airports, legend_positions, load, save, validate
 
@@ -67,15 +68,22 @@ class CheckJob:
 
 
 class SetupServer(HTTPServer):
-    def __init__(self, port, config_path):
+    def __init__(self, port, config_path, runtime_socket=None, seed_config=None):
         self.config_path = Path(config_path)
+        self.runtime_socket = runtime_socket
+        self.seed_config = Path(seed_config) if seed_config else None
         self.token = secrets.token_hex(32)
         self.check_job = None
         self.board = None
         self.guest = None
         super().__init__(("127.0.0.1", port), Handler)
 
+    def verify_managed_port(self, config):
+        if self.runtime_socket and config["guest"]["enabled"] and config["guest"]["port"] == self.server_port:
+            raise ValueError("Guest map port must differ from the setup/admin port.")
+
     def start_check(self, config):
+        self.verify_managed_port(config)
         if self.check_job is not None and self.check_job.snapshot()["state"] == "running":
             if self.check_job.signature != fingerprint(config):
                 raise ValueError("Another weather check is running. Wait for it to finish.")
@@ -84,6 +92,10 @@ class SetupServer(HTTPServer):
         return self.check_job
 
     def apply_board(self, config, checked):
+        if self.runtime_socket:
+            runtime_call(self.runtime_socket, "restart")
+            guest = config["guest"]
+            return (f'http://127.0.0.1:{guest["port"]}/' if guest["enabled"] else None), None
         self.stop_board()
         new_board = VirtualBoard(config, checked)
         self.board = new_board
@@ -107,7 +119,11 @@ class SetupServer(HTTPServer):
         super().server_close()
 
     def get_config(self):
-        return load(self.config_path) if self.config_path.exists() else defaults()
+        if self.config_path.exists():
+            return load(self.config_path)
+        if self.seed_config and self.seed_config.exists():
+            return load(self.seed_config)
+        return defaults()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -115,10 +131,10 @@ class Handler(BaseHTTPRequestHandler):
         # Avoid a stream of routine board polling messages in the terminal.
         if len(args)>1:
             status = str(args[1])
-            if self.path in ("/api/board/state", "/api/check/status", "/api/board/screen", "/api/board/radar/frame") and status == "200":
+            if self.path in ("/api/board/state", "/api/check/status", "/api/board/screen", "/api/board/radar/frame", "/api/runtime/health") and status == "200":
                 return
             # No board after a portal restart is an expected idle state.
-            if self.path in ("/api/board/state", "/api/board/screen", "/api/board/radar/frame") and status == "409":
+            if self.path in ("/api/board/state", "/api/board/screen", "/api/board/radar/frame", "/api/runtime/health") and status in ("409","503"):
                 return
         super().log_message(format,*args)
 
@@ -147,16 +163,19 @@ class Handler(BaseHTTPRequestHandler):
             self.response(200, Path(__file__).with_name("setup.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/board":
             self.response(200, Path(__file__).with_name("board.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/examples/great-lakes-airports.txt":
+            self.response(200, (Path(__file__).parent / "examples/great-lakes-airports.txt").read_bytes(), "text/plain; charset=utf-8")
         elif self.path == "/basemap.json":
             self.response(200, Path(__file__).with_name("basemap.json").read_bytes(), "application/geo+json")
         elif self.path in ("/portal_session.js", "/radar_overlay.js"):
             self.response(200, Path(__file__).with_name(self.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         elif self.path == "/api/session":
-            self.response(200, {"token": self.server.token})
+            self.response(200, {"token": self.server.token, "managed":bool(self.server.runtime_socket)})
         elif self.path == "/api/config":
             try:
                 self.response(200, {"config": self.server.get_config(), "token": self.server.token,
-                                    "displays": DISPLAYS, "legendItems": LEGEND_ITEMS})
+                                    "displays": DISPLAYS, "legendItems": LEGEND_ITEMS,
+                                    "managed": bool(self.server.runtime_socket)})
             except (ValueError, OSError) as exc:
                 self.response(400, {"error": str(exc)})
         else:
@@ -170,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
             self.response(403, {"error": "The local setup session has expired. Reconnect to the portal.",
                                 "code": "session_expired"})
             return
-        if self.path not in ("/api/validate", "/api/import", "/api/save", "/api/display-preview", "/api/check/start", "/api/check/status", "/api/board/state", "/api/board/screen", "/api/board/radar/frame", "/api/board/stop"):
+        if self.path not in ("/api/validate", "/api/import", "/api/save", "/api/display-preview", "/api/check/start", "/api/check/status", "/api/board/state", "/api/board/screen", "/api/board/radar/frame", "/api/board/stop", "/api/runtime/health", "/api/runtime/restart", "/api/runtime/test", "/api/runtime/cancel-test"):
             self.response(404, {"error": "Not found"})
             return
         try:
@@ -186,6 +205,20 @@ class Handler(BaseHTTPRequestHandler):
                 if job is None or data.get("id") != job.id:
                     raise ValueError("Weather check not found.")
                 self.response(200, job.snapshot())
+            elif self.path.startswith("/api/runtime/"):
+                if self.server.runtime_socket is None:
+                    raise ControlError("Hardware administration is available only on the installed Pi.", 409)
+                routes = {"/api/runtime/health":"health", "/api/runtime/restart":"restart",
+                          "/api/runtime/test":"test", "/api/runtime/cancel-test":"cancel_test"}
+                action = routes[self.path]
+                params = {"position":data.get("position"),"color":data.get("color")} if action=="test" else {}
+                self.response(200, runtime_call(self.server.runtime_socket, action, **params))
+            elif self.path.startswith("/api/board/") and self.server.runtime_socket:
+                routes = {"/api/board/state":"state", "/api/board/screen":"screen", "/api/board/radar/frame":"radar"}
+                if self.path not in routes:
+                    raise ControlError("The physical runtime cannot be stopped from the simulator.",409)
+                params = {"generation":data.get("generation"),"stamp":data.get("stamp")} if routes[self.path]=="radar" else {}
+                self.response(200, runtime_call(self.server.runtime_socket, routes[self.path], **params))
             elif self.path.startswith("/api/board/"):
                 board = self.server.board
                 if self.path == "/api/board/stop":
@@ -234,6 +267,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.response(200, {"image": "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")})
             else:
                 c = validate(data["config"])
+                self.server.verify_managed_port(c)
                 applied = False
                 guest_url = guest_error = None
                 if self.path == "/api/save":
@@ -251,11 +285,17 @@ class Handler(BaseHTTPRequestHandler):
                     }
                     c = save(self.server.config_path, c)
                     if data.get("apply_board") is True:
-                        guest_url, guest_error = self.server.apply_board(c, checked)
-                        applied = True
+                        try:
+                            guest_url, guest_error = self.server.apply_board(c, checked)
+                            applied = True
+                        except ControlError as exc:
+                            guest_error = str(exc)
                 self.response(200, {"legend": legend_positions(c), "airports": len(c["airports"]),
                                     "saved": self.path == "/api/save", "board_applied":applied,
-                                    "guest_url": guest_url, "guest_error": guest_error})
+                                    "guest_url": guest_url, "guest_error": guest_error,
+                                    "managed":bool(self.server.runtime_socket)})
+        except ControlError as exc:
+            self.response(exc.status, {"error":str(exc)})
         except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
             self.response(400, {"error": str(exc)})
 
@@ -264,8 +304,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("config.json"))
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--runtime-socket", type=Path, help="connect to the installed hardware runtime")
+    parser.add_argument("--seed-config", type=Path, help="prefill initial setup without activating hardware")
     args = parser.parse_args()
-    with SetupServer(args.port, args.config) as server:
+    with SetupServer(args.port, args.config,args.runtime_socket,args.seed_config) as server:
         print(f"Open http://127.0.0.1:{server.server_address[1]} (use an SSH tunnel for remote setup)", flush=True)
         try:
             server.serve_forever()

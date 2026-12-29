@@ -1,0 +1,25 @@
+[Unit]
+Description=METARMap physical weather map
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+Group=metarmap
+WorkingDirectory=/opt/metarmap/current/v2
+RuntimeDirectory=metarmap
+RuntimeDirectoryMode=0750
+UMask=0027
+ExecStart=/opt/metarmap/current/.venv/bin/python -u managed.py --config /var/lib/metarmap/config.json --socket /run/metarmap/control.sock
+Restart=always
+RestartSec=4
+TimeoutStopSec=15
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/metarmap
+
+[Install]
+WantedBy=multi-user.target

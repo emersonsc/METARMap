@@ -231,7 +231,7 @@ class WeatherTests(unittest.TestCase):
             self.assertEqual(legend_color(self.c, "THUNDER", 1, t), (255, 255, 255))
         for t in (0.25, 0.8):
             self.assertEqual(airport_color(self.c, obs, self.now, 1, t), (0, 255, 255))
-            self.assertEqual(legend_color(self.c, "THUNDER", 1, t), (0, 255, 0))
+            self.assertEqual(legend_color(self.c, "THUNDER", 1, t), OFF)
         self.assertEqual(airport_color(self.c, obs, self.now, 2), OFF)
         self.c["weather"]["wind_effect"] = "fade"
         self.assertEqual(airport_color(self.c, obs, self.now, 2), (0, 85, 85))

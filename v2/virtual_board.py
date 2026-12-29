@@ -9,28 +9,17 @@ from weather import WeatherStore, category
 from display import tft_selection, page_image
 from radar_service import RadarService
 
-class VirtualBoard:
-    def __init__(self, config, checked):
+class BoardView:
+    """Read-only view using a supplied weather store and radar worker."""
+    def __init__(self, config, store, radar, locations=None, entries=None):
         self.id = secrets.token_hex(8)
         self.config = config
-        self.locations = dict(checked.locations)
-        self.entries = {e["code"]:e for e in checked.report["entries"]}
-        self.store = WeatherStore()
-        self.store.update(checked.observations, checked.report["checked_at"])
-        self.stop_event = threading.Event()
+        self.store, self.radar = store, radar
         self.started = time.monotonic()
-        self.radar = RadarService(config, self.stop_event)
-        self.thread = threading.Thread(target=self._poll,daemon=True,name="virtual-weather")
-        self.thread.start()
-
-    def _poll(self):
-        period = self.config["weather"]["refresh_seconds"]
-        # Reuse the completed preflight rather than immediately polling again.
-        if not self.stop_event.wait(period):
-            self.store.run(set(self.config["airports"].values()), period, self.stop_event)
-
-    def stop(self):
-        self.stop_event.set()
+        metadata = config.get("station_metadata", {})
+        self.locations = locations if locations is not None else {
+            code: entry.get("location") for code, entry in metadata.items()}
+        self.entries = entries if entries is not None else metadata
 
     def snapshot(self):
         c = self.config
@@ -57,7 +46,7 @@ class VirtualBoard:
         stations = {}
         for code in dict.fromkeys(c["airports"].values()):
             obs = reports.get(code)
-            stations[code] = {"name":obs.name if obs else self.entries[code]["name"],
+            stations[code] = {"name":obs.name if obs else self.entries.get(code, {}).get("name", code),
                               "category":category(obs,now,c["weather"]),
                               "observed_at":obs.epoch if obs else None,
                               "raw":obs.raw if obs else "",
@@ -100,3 +89,24 @@ class VirtualBoard:
         raw = d["mode"]=="raw" or (d["mode"]=="both" and cycle%2==1)
         page = cycle//2 if d["mode"]=="both" else cycle
         return page_image(size,d["type"]=="ssd1351",c,code,reports.get(code),now,raw,page)
+
+    
+class VirtualBoard(BoardView):
+    """Desktop-only simulator: owns its own weather and radar workers."""
+    def __init__(self, config, checked):
+        store = WeatherStore()
+        store.update(checked.observations, checked.report["checked_at"])
+        self.stop_event = threading.Event()
+        radar = RadarService(config, self.stop_event)
+        super().__init__(config, store, radar, dict(checked.locations),
+                         {e["code"]:e for e in checked.report["entries"]})
+        self.thread = threading.Thread(target=self._poll, daemon=True, name="virtual-weather")
+        self.thread.start()
+
+    def _poll(self):
+        period = self.config["weather"]["refresh_seconds"]
+        if not self.stop_event.wait(period):
+            self.store.run(set(self.config["airports"].values()), period, self.stop_event)
+
+    def stop(self):
+        self.stop_event.set()
