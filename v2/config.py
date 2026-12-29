@@ -28,8 +28,20 @@ DISPLAYS = {
 }
 
 
-DISPLAY_MODES = ("decoded", "raw", "both", "summary", "alerts", "status", "rotate", "radar")
+DISPLAY_MODES = ("decoded", "raw", "both", "summary", "alerts", "status", "rotate", "radar", "custom")
 TFT_MODES = ("decoded", "raw", "summary", "alerts", "status", "radar")
+STATION_PAGES = ("decoded", "raw")
+REGIONAL_PAGES = ("summary", "alerts", "status", "radar")
+
+
+def physical_radar_enabled(config):
+    d = config["display"]
+    return (d["type"] == "st7796" and d["rotation"] in (90, 270)
+            and config.get("radar", {}).get("enabled", False)
+            and ("radar" in d.get("pages", []) if d["mode"] == "custom"
+                 else d["mode"] in ("rotate", "radar")))
+
+
 GUEST_DEFAULTS = {"enabled": False, "title": "METARMap", "access": "local", "port": 8081}
 
 RADAR_DEFAULTS = {"enabled": False, "web_enabled": False, "animate": True, "history_minutes": 30,
@@ -204,7 +216,7 @@ def validate(raw):
         choice(d["rotation"], (0, 90, 180, 270), "display rotation")
         integer(d["interval"], 5, 120, "Display rotation interval")
         choice(d["mode"], DISPLAY_MODES if d["type"] in ("st7796", "none")
-               else ("decoded", "raw", "both"), "display mode")
+               else ("decoded", "raw", "both", "custom"), "display mode")
         radar = c.setdefault("radar", {})
         if not isinstance(radar, dict):
             raise ValueError("Radar settings must be an object")
@@ -230,6 +242,21 @@ def validate(raw):
             raise ValueError("Radar currently requires an ST7796 in landscape orientation")
         if d["mode"] == "radar" and not radar["enabled"]:
             raise ValueError("Enable radar before selecting the radar page")
+        if d["mode"] == "custom":
+            allowed = STATION_PAGES + REGIONAL_PAGES if d["type"] == "st7796" else STATION_PAGES
+            pages = d.get("pages")
+            if (not isinstance(pages, list) or not pages
+                    or any(page not in allowed for page in pages)
+                    or len(set(pages)) != len(pages)):
+                raise ValueError("Select at least one unique, supported display page")
+            if d["type"] == "none":
+                raise ValueError("Custom display pages require a display")
+            if ("radar" in pages) != radar["enabled"]:
+                raise ValueError("Radar page selection must match the TFT radar setting")
+            # Consistent layout order, independent of checkbox click order.
+            d["pages"] = [page for page in STATION_PAGES + REGIONAL_PAGES if page in pages]
+        else:
+            d.pop("pages", None)
         c["radar"] = {key:radar[key] for key in RADAR_DEFAULTS}
         integer(d["spi_hz"], 1000000, 32000000, "TFT SPI clock")
         integer(d["backlight_pwm_hz"], 100, 1000, "Backlight PWM frequency")
@@ -264,8 +291,9 @@ def validate(raw):
         if not isinstance(d["airports"], list):
             raise ValueError("Display airports must be a list")
         d["airports"] = list(dict.fromkeys(station(s) for s in d["airports"]))
-        if not set(d["airports"]).issubset(set(normalized.values())):
-            raise ValueError("Display airport list must use mapped airports")
+        unmapped = set(d["airports"]) - set(normalized.values())
+        if unmapped:
+            raise ValueError("Display airport list must use mapped airports: " + ", ".join(sorted(unmapped)))
         # Upgrade older saved v1 palettes without changing their colors or legend mapping.
         if isinstance(c["colors"], dict):
             c["colors"].setdefault("PARTIAL", deepcopy(PALETTE["PARTIAL"]))

@@ -3,7 +3,7 @@ import logging
 import time
 import threading
 from datetime import datetime, timezone
-from config import DISPLAYS
+from config import DISPLAYS, STATION_PAGES, REGIONAL_PAGES, physical_radar_enabled
 from display_power import DigitalPresence, level_at
 from weather import category
 
@@ -107,10 +107,8 @@ def run_display(config, store, stop, radar_service=None, telemetry=None):
             codes = ["MAP"]
         tick = 0
         while not stop.is_set():
-            code = codes[tick % len(codes)]
-            cycle = tick // len(codes)
-            raw = d["mode"] == "raw" or (d["mode"] == "both" and cycle % 2 == 1)
-            page = cycle // 2 if d["mode"] == "both" else cycle
+            mode, code, page = display_selection(config, codes, tick)
+            raw = mode == "raw"
             image = page_image(dev.size, dev.mode != "1", config, code,
                                store.snapshot().get(code), time.time(), raw, page)
             dev.display(image.convert(dev.mode))
@@ -141,6 +139,51 @@ def tft_selection(mode, codes, tick, radar_enabled=False):
     return selected, codes[cycle % len(codes)], page
 
 
+def rotation_playlist(config, codes):
+    """Station pages in configured airport order, then each regional page once."""
+    selected = config["display"]["pages"]
+    return [(mode, code) for code in codes for mode in STATION_PAGES if mode in selected] + [
+        (mode, codes[0]) for mode in REGIONAL_PAGES if mode in selected]
+
+
+def display_selection(config, codes, tick):
+    """Select a physical or simulated page, preserving legacy rotation modes."""
+    d = config["display"]
+    if d["mode"] == "custom":
+        playlist = rotation_playlist(config, codes)
+        cycle, part = divmod(tick, len(playlist))
+        mode, code = playlist[part]
+        return mode, code, cycle
+    if d["type"] == "st7796":
+        return tft_selection(d["mode"], codes, tick, physical_radar_enabled(config))
+    cycle, index = divmod(tick, len(codes))
+    mode = "raw" if d["mode"] == "raw" or (d["mode"] == "both" and cycle % 2) else "decoded"
+    return mode, codes[index], cycle // 2 if d["mode"] == "both" else cycle
+
+
+def page_duration(config, mode):
+    duration = config["display"]["interval"]
+    if mode == "radar" and config["radar"]["animate"]:
+        duration = max(duration, config["radar"]["history_minutes"] // 6 + 2)
+    return duration
+
+
+def preview_selection(config, codes, elapsed):
+    """Custom rotation uses the same page lengths as the physical display."""
+    d = config["display"]
+    if d["mode"] != "custom":
+        tick = int(elapsed / d["interval"])
+        return (*display_selection(config, codes, tick), elapsed % d["interval"])
+    playlist = rotation_playlist(config, codes)
+    durations = [page_duration(config, mode) for mode, _ in playlist]
+    cycle, offset = divmod(elapsed, sum(durations))
+    for (mode, code), duration in zip(playlist, durations):
+        if offset < duration:
+            return mode, code, int(cycle), offset
+        offset -= duration
+    raise RuntimeError("Invalid display rotation")
+
+
 def run_tft(config, store, stop, dev, radar_service=None, telemetry=None):
     """Poll the sensor independently of page interval; never pause weather or LEDs."""
     from tft_pages import tft_page
@@ -153,7 +196,7 @@ def run_tft(config, store, stop, dev, radar_service=None, telemetry=None):
     tick = 0
     next_render = 0.0
     last_level = None
-    radar_enabled = config.get("radar", {}).get("enabled", False) and d["mode"] in ("rotate","radar")
+    radar_enabled = physical_radar_enabled(config)
     radar_cache, radar_thread, radar_error = None, None, ""
     radar_stop = threading.Event()
     active_mode, radar_start, radar_next = None, 0.0, 0.0
@@ -199,14 +242,11 @@ def run_tft(config, store, stop, dev, radar_service=None, telemetry=None):
             level = level_at(config, now, mono, last_seen)
             if level > 0:
                 if mono >= next_render or last_level == 0:
-                    active_mode, code, page = tft_selection(d["mode"], codes, tick, radar_enabled)
+                    active_mode, code, page = display_selection(config, codes, tick)
                     tick += 1
-                    next_render = mono+d["interval"]
+                    next_render = mono+page_duration(config, active_mode)
                     if active_mode == "radar":
                         radar_start, radar_next = mono, mono
-                        # Enough time for the full animation, including the latest-frame hold.
-                        if config["radar"]["animate"]:
-                            next_render = max(next_render, mono+config["radar"]["history_minutes"]//6+2)
                     else:
                         image = tft_page(dev.size, config, code, store.snapshot(), now, active_mode, page)
                         dev.display(image)

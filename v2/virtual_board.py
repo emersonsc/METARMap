@@ -6,7 +6,7 @@ import time
 from config import legend_positions
 from led import brightness, frame, limit_frame
 from weather import WeatherStore, category
-from display import tft_selection, page_image
+from display import preview_selection, page_image
 from radar_service import RadarService
 
 class BoardView:
@@ -70,25 +70,20 @@ class BoardView:
             raise ValueError("No screen configured")
         reports = self.store.snapshot()
         now = time.time()
-        tick = int((time.monotonic()-self.started)/d["interval"])
         codes = d["airports"] or list(dict.fromkeys(
             c["airports"][p] for p in sorted(c["airports"],key=int))) or ["MAP"]
         size = tuple(DISPLAYS[d["type"]]["size"])
         if d["rotation"] in (90,270):
             size = size[::-1]
+        mode, code, page, elapsed = preview_selection(c, codes, time.monotonic()-self.started)
         if d["type"]=="st7796":
             from tft_pages import tft_page
-            mode,code,page = tft_selection(d["mode"],codes,tick,c.get("radar",{}).get("enabled",False))
             if mode == "radar":
                 from radar import render
-                return render(self.radar.cache, time.monotonic()-self.started,
+                return render(self.radar.cache, elapsed,
                               error=self.radar.error, animate=c["radar"]["animate"])
             return tft_page(size,c,code,reports,now,mode,page)
-        code = codes[tick%len(codes)]
-        cycle = tick//len(codes)
-        raw = d["mode"]=="raw" or (d["mode"]=="both" and cycle%2==1)
-        page = cycle//2 if d["mode"]=="both" else cycle
-        return page_image(size,d["type"]=="ssd1351",c,code,reports.get(code),now,raw,page)
+        return page_image(size,d["type"]=="ssd1351",c,code,reports.get(code),now,mode=="raw",page)
 
     
 class VirtualBoard(BoardView):

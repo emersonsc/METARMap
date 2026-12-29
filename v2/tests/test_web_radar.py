@@ -56,6 +56,17 @@ class WebRadarCacheTest(unittest.TestCase):
         with patch("radar.make_cache",return_value=self.cache), patch.object(self.cache,"run"):
             self.service=RadarService(self.c,self.stop)
 
+    def test_custom_tft_radar_worker_independent_of_web(self):
+        c=defaults()
+        c["display"].update(type="st7796",rotation=90,mode="custom",pages=["decoded","radar"])
+        c["radar"].update(enabled=True,region="custom")
+        with patch("radar.make_cache",return_value=self.cache), patch.object(self.cache,"run"):
+            service=RadarService(validate(c),self.stop)
+            self.assertIs(service.cache,self.cache)
+            self.assertEqual(service.metadata(),{"enabled":False})
+        c["display"]["pages"]=["decoded"];c["radar"]["enabled"]=False
+        self.assertIsNone(RadarService(validate(c),self.stop).cache)
+
     def test_shared_history_and_metadata(self):
         self.assertEqual(self.cache.limit,6)
         self.assertIs(self.service.cache,self.cache)

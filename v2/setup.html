@@ -56,12 +56,25 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <div class="fields" id="displayControls">
 <label>Rotation<select id="rotation"><option>0</option><option>90</option><option>180</option><option>270</option></select></label>
 <label>Seconds per screen<input id="interval" type="number" min="5" max="120"></label>
-<label>Content<select id="mode"><option value="decoded">Decoded weather</option><option value="raw">Raw METAR</option><option value="both">Alternate raw and decoded</option><option class="tft-mode" value="summary">Regional summary</option><option class="tft-mode" value="alerts">Active weather alerts</option><option class="tft-mode" value="status">Map status</option><option class="tft-mode" value="rotate">Cycle weather layouts (and radar if enabled)</option><option id="radarMode" class="tft-mode" value="radar">Radar only</option></select></label>
+
 <label id="i2cRow">I2C address<select id="address"><option>0x3c</option><option>0x3d</option></select></label>
 <label class="spiRow">SPI chip select<select id="cs"><option>0</option><option>1</option></select></label>
 <label class="spiRow">D/C (BCM GPIO)<input id="dc" type="number" min="4" max="27"></label>
 <label class="spiRow">Reset (BCM GPIO)<input id="reset" type="number" min="4" max="27"></label>
-<label>Display airport subset <small>Blank rotates through every mapped station.</small><input id="displayAirports" placeholder="KCAD, KHTL, KIKW"></label>
+</div>
+<div id="pageControls" hidden>
+<h3>Screen layouts</h3>
+<p>Check the pages to show. Airport pages follow your selected airport order; regional pages appear once at the end of each rotation.</p>
+<div class="fields switches">
+<label><input type="checkbox" id="page_decoded"> Decoded weather</label>
+<label><input type="checkbox" id="page_raw"> Raw METAR</label>
+<label class="tft-page"><input type="checkbox" id="page_summary"> Regional summary</label>
+<label class="tft-page"><input type="checkbox" id="page_alerts"> Active weather alerts</label>
+<label class="tft-page"><input type="checkbox" id="page_status"> Map status</label>
+<label id="radarPageRow"><input type="checkbox" id="page_radar"> Regional radar</label>
+</div>
+<label id="displayAirportRow">Display airport subset <small>Enter mapped airport codes in display order, separated by commas or spaces. Leave blank for every mapped airport.</small><input id="displayAirports" placeholder="KGDW, KHTL, KCAD"></label>
+<div id="rotationSummary" class="notice" aria-live="polite"></div>
 </div>
 <div id="tftControls" hidden>
 <h3>TFT panel settings</h3>
@@ -100,7 +113,6 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <img id="screenPreview" alt="Synthetic ST7796 screen preview" hidden style="display:block;max-width:100%;height:auto;margin:14px auto;border:1px solid #4b606d;border-radius:6px">
 </div>
 <h3>Regional radar</h3>
-<div id="radarTftOption" hidden><label><input id="radarEnabled" type="checkbox"> Enable radar on landscape TFT</label><small>Select Cycle weather layouts or Radar only to display it.</small></div>
 <label><input id="radarWebEnabled" type="checkbox"> Enable radar overlay on virtual and guest maps</label>
 <small>Independent of the physical screen. Guest access must also be enabled to share the map. MSC GeoMet / ECCC North American imagery.</small>
 <div id="radarFields" hidden>
@@ -174,6 +186,7 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <section data-step="6" hidden>
 <h2>Review and save</h2><p id="reviewIntro">Your checked settings can be saved on this computer. Apply to the virtual board to start or restart a hardware-free simulation; physical hardware is managed separately.</p>
 <div id="review"></div>
+<div id="displayReview" class="notice"></div>
 <div id="reviewCheck" class="notice"></div>
 <div class="toolbar"><button id="validateButton" type="button">Validate configuration</button><button id="saveOnly" type="button">Save only</button><a href="/board" id="openBoard" hidden target="_blank" rel="noopener">Open virtual board</a><a id="openGuest" hidden target="_blank" rel="noopener">Open guest map</a></div>
 <small id="guestReview"></small>
@@ -206,6 +219,31 @@ function drawColors(){
     label.append(input);container.append(label);
   }
 }
+const pageLabels={decoded:"Decoded weather",raw:"Raw METAR",summary:"Regional summary",alerts:"Active weather alerts",status:"Map status",radar:"Regional radar"};
+const stationPages=["decoded","raw"];
+function displayPages(){return Object.keys(pageLabels).filter(page=>checked("page_"+page)&&!$("page_"+page).disabled)}
+function displayAirportCodes(){return [...new Set(val("displayAirports").toUpperCase().split(/[,\s]+/).filter(Boolean))]}
+function rotationSummary(){
+ const pages=displayPages(), station=pages.filter(p=>stationPages.includes(p)), regional=pages.filter(p=>!stationPages.includes(p));
+ $("displayAirportRow").hidden=!station.length;
+ let text="No external display configured.";
+ if(val("displayType")!=="none"){
+  if(!pages.length)text="Select at least one screen layout.";
+  else{
+   const codes=displayAirportCodes();let count=codes.length;
+   if(!count){try{count=new Set(Object.values(mapping())).size}catch{}}
+   const duration=(count*station.length+regional.length)*num("interval")+
+     (regional.includes("radar")&&checked("radarAnimate")?Math.max(0,num("radarHistory")/6+2-num("interval")):0);
+   const groups=[];
+   if(station.length)groups.push(station.map(p=>pageLabels[p]).join(" + ")+" for "+(codes.length?codes.join(", "):"every mapped airport"+(count?" ("+count+")":"")));
+   if(regional.length)groups.push(regional.map(p=>pageLabels[p]).join(" → "));
+   text=groups.join(" → ")+" → repeat.";
+   if(station.length&&codes.length){try{const mapped=new Set(Object.values(mapping()));const missing=codes.filter(code=>!mapped.has(code));if(missing.length)text+=" Not yet mapped: "+missing.join(", ")+". Add them in the Airports step or correct the display subset."}catch{}}
+   if((count||!station.length)&&Number.isFinite(duration)&&duration>0)text+=" Approx. "+(duration>=60?(duration/60).toFixed(1)+" min":duration+" sec")+" per rotation.";
+  }
+ }
+ $("rotationSummary").textContent=text;$("displayReview").textContent=text;
+}
 function collect(){
   const c=JSON.parse(JSON.stringify(config));
   Object.assign(c.hardware,{led_count:num("count"),gpio:num("gpio"),order:val("order"),frequency_hz:num("frequency"),led_budget_amps:num("budget"),max_pixel_ma:num("maxma"),idle_pixel_ma:num("idlema")});
@@ -214,9 +252,10 @@ function collect(){
   // Metadata is derived from the completed weather check on save.
   c.station_metadata={};
   c.guest={enabled:checked("guestEnabled"),title:val("guestTitle").trim(),port:num("guestPort"),access:val("guestAccess")};
-  Object.assign(c.display,{type:val("displayType"),rotation:num("rotation"),interval:num("interval"),mode:val("mode"),i2c_address:val("address"),spi_cs:num("cs"),dc:num("dc"),reset:num("reset"),airports:val("displayAirports").toUpperCase().split(/[,\s]+/).filter(Boolean)});
+  Object.assign(c.display,{type:val("displayType"),rotation:num("rotation"),interval:num("interval"),mode:val("displayType")==="none"?"decoded":"custom",i2c_address:val("address"),spi_cs:num("cs"),dc:num("dc"),reset:num("reset"),airports:displayPages().some(p=>stationPages.includes(p))?displayAirportCodes():[]});
+  if(c.display.mode==="custom")c.display.pages=displayPages();else delete c.display.pages;
   const tft=c.display.type==="st7796", bl=tft&&checked("backlightControl");
-  c.radar={enabled:tft&&[90,270].includes(c.display.rotation)&&checked("radarEnabled"),web_enabled:checked("radarWebEnabled"),animate:checked("radarAnimate"),history_minutes:num("radarHistory"),region:val("radarRegion"),bounds:["radarWest","radarSouth","radarEast","radarNorth"].map(num)};
+  c.radar={enabled:tft&&displayPages().includes("radar"),web_enabled:checked("radarWebEnabled"),animate:checked("radarAnimate"),history_minutes:num("radarHistory"),region:val("radarRegion"),bounds:["radarWest","radarSouth","radarEast","radarNorth"].map(num)};
 
   Object.assign(c.display,{spi_hz:num("spiHz"),tft_bgr:checked("tftBgr"),tft_invert:checked("tftInvert"),backlight_control:bl,backlight_gpio:num("backlightGpio"),backlight_pwm_hz:num("backlightPwmHz"),backlight_active_high:val("backlightPolarity")==="high",screen_schedule:checked("screenSchedule"),screen_day:num("screenDay")/100,screen_night:num("screenNight")/100,screen_dim:num("screenDim")/100,sensor:bl?val("sensor"):"none",sensor_gpio:num("sensorGpio"),dim_after:num("dimAfter"),blank_after:num("blankAfter")});
   Object.assign(c.brightness,{day:num("day")/100,night:num("night")/100,day_start:val("dayStart"),night_start:val("nightStart"),timezone:val("timezone")});
@@ -268,18 +307,20 @@ function preview(){
 function displayProfile(){
  const p=profiles[val("displayType")], tft=val("displayType")==="st7796";
  $("displayControls").hidden=!p.bus;$("i2cRow").hidden=p.bus!=="i2c";document.querySelectorAll(".spiRow").forEach(e=>e.hidden=p.bus!=="spi");
- if(!tft&&$("mode").selectedOptions[0]?.classList.contains("tft-mode"))set("mode","decoded");
- document.querySelectorAll(".tft-mode").forEach(e=>{e.hidden=!tft;e.disabled=!tft});
+ $("pageControls").hidden=!p.bus;
+ for(const e of document.querySelectorAll(".tft-page")){e.hidden=!tft;e.querySelector("input").disabled=!tft;}
+ for(const page of stationPages)$("page_"+page).disabled=!p.bus;
  $("tftControls").hidden=!tft;
  const radarCompatible=tft&&[90,270].includes(num("rotation"));
- $("radarEnabled").disabled=!radarCompatible;
- $("radarTftOption").hidden=!radarCompatible;
- const radar=radarCompatible&&checked("radarEnabled");
+ $("page_radar").disabled=!radarCompatible;
+ $("radarPageRow").hidden=!radarCompatible;
+ $("previewPage").querySelector('option[value="radar"]').disabled=!radarCompatible;
+ if(!radarCompatible&&val("previewPage")==="radar")set("previewPage","decoded");
+ const radar=radarCompatible&&checked("page_radar");
  $("radarFields").hidden=!radar&&!checked("radarWebEnabled");
  $("radarAnimateOption").hidden=!radar;
  $("radarBounds").hidden=val("radarRegion")!=="custom";
- $("radarMode").disabled=!radar;$("radarMode").hidden=!radar;
- if(!radar&&val("mode")==="radar")set("mode",tft?"rotate":"decoded");
+ rotationSummary();
  $("backlightFields").hidden=!checked("backlightControl");
  $("sensorFields").hidden=val("sensor")==="none";
  $("displayInfo").textContent=!p.bus?"No external display.":p.size.join(" × ")+" · "+p.bus.toUpperCase()+(p.experimental?" · Experimental driver; exact panel and backlight require hardware validation.":!p.supported?" · Driver pending; LED map will operate without this screen.":" · Driver integration included; physical testing still required.");
@@ -299,7 +340,8 @@ function checkMatches(){
 function checkReady(){return checkMatches()&&checkResult.report.can_save&&(!checkResult.report.requires_ack||checked("ackWeather"))}
 function updateButtons(){
  if(!config)return;
- $("next").disabled=saving||((step===5||step===6)&&!checkReady());
+ rotationSummary();
+ $("next").disabled=saving||(step===2&&val("displayType")!=="none"&&!displayPages().length)||((step===5||step===6)&&!checkReady());
  $("saveOnly").disabled=saving||!checkReady();
  $("guestReview").textContent=checked("guestEnabled")?"Guest map enabled on port "+val("guestPort")+" ("+val("guestAccess")+" access). "+(managed?"Save & apply restarts the physical map.":"Save & apply starts a preview; restart the physical runtime to apply there."):"Guest map disabled.";
  $("reviewCheck").textContent=checkReady()?"Weather check passed. Settings are ready to save.":"Run or repeat the weather check and acknowledge any warnings before saving.";
@@ -386,10 +428,12 @@ async function validate(save=false,apply=false){
 function loadForm(){
  set("guestTitle",config.guest.title);set("guestPort",config.guest.port);set("guestAccess",config.guest.access);check("guestEnabled",config.guest.enabled);$("guestFields").hidden=!config.guest.enabled;
  const h=config.hardware,d=config.display,w=config.weather,b=config.brightness,r=config.radar;
- check("radarEnabled",r.enabled);check("radarWebEnabled",r.web_enabled);check("radarAnimate",r.animate);
+ const pages=d.mode==="custom"?d.pages:d.mode==="both"?stationPages:d.mode==="rotate"?["decoded","raw","summary","alerts","status",...(r.enabled?["radar"]:[])]:[d.mode];
+ for(const page of Object.keys(pageLabels))check("page_"+page,pages.includes(page));
+ check("radarWebEnabled",r.web_enabled);check("radarAnimate",r.animate);
  set("radarRegion",r.region);set("radarHistory",r.history_minutes);
  ["radarWest","radarSouth","radarEast","radarNorth"].forEach((id,i)=>set(id,r.bounds[i]));
- for(const [id,v] of Object.entries({count:h.led_count,gpio:h.gpio,order:h.order,frequency:h.frequency_hz,legendLocation:config.legend.location,displayType:d.type,rotation:d.rotation,interval:d.interval,mode:d.mode,address:d.i2c_address,cs:d.spi_cs,dc:d.dc,reset:d.reset,displayAirports:d.airports.join(", "),spiHz:d.spi_hz,backlightGpio:d.backlight_gpio,backlightPwmHz:d.backlight_pwm_hz,backlightPolarity:d.backlight_active_high?"high":"low",screenDay:d.screen_day*100,screenNight:d.screen_night*100,screenDim:d.screen_dim*100,sensor:d.sensor,sensorGpio:d.sensor_gpio,dimAfter:d.dim_after,blankAfter:d.blank_after,day:b.day*100,night:b.night*100,dayStart:b.day_start,nightStart:b.night_start,timezone:b.timezone,budget:h.led_budget_amps,maxma:h.max_pixel_ma,idlema:h.idle_pixel_ma,refresh:w.refresh_seconds,stale:w.stale_minutes,expire:w.expire_minutes,wind:w.wind_knots,highwind:w.high_wind_knots,effect:w.wind_effect,phaseSeconds:w.phase_seconds}))set(id,v);
+ for(const [id,v] of Object.entries({count:h.led_count,gpio:h.gpio,order:h.order,frequency:h.frequency_hz,legendLocation:config.legend.location,displayType:d.type,rotation:d.rotation,interval:d.interval,address:d.i2c_address,cs:d.spi_cs,dc:d.dc,reset:d.reset,displayAirports:d.airports.join(", "),spiHz:d.spi_hz,backlightGpio:d.backlight_gpio,backlightPwmHz:d.backlight_pwm_hz,backlightPolarity:d.backlight_active_high?"high":"low",screenDay:d.screen_day*100,screenNight:d.screen_night*100,screenDim:d.screen_dim*100,sensor:d.sensor,sensorGpio:d.sensor_gpio,dimAfter:d.dim_after,blankAfter:d.blank_after,day:b.day*100,night:b.night*100,dayStart:b.day_start,nightStart:b.night_start,timezone:b.timezone,budget:h.led_budget_amps,maxma:h.max_pixel_ma,idlema:h.idle_pixel_ma,refresh:w.refresh_seconds,stale:w.stale_minutes,expire:w.expire_minutes,wind:w.wind_knots,highwind:w.high_wind_knots,effect:w.wind_effect,phaseSeconds:w.phase_seconds}))set(id,v);
  for(const [id,v] of Object.entries({windEnabled:w.wind_animation,thunderEnabled:w.thunder_animation,gustAlways:w.gust_always,tftBgr:d.tft_bgr,tftInvert:d.tft_invert,backlightControl:d.backlight_control,screenSchedule:d.screen_schedule}))check(id,v);
  drawColors();
  legendOrder=[...config.legend.items];customPositions={...config.legend.positions};writeMapping(config.airports);drawLegend();displayProfile();show(0);
@@ -410,10 +454,11 @@ async function init(){
 $("next").onclick=()=>step===steps.length-1?validate(true,true):show(step+1);
 $("back").onclick=()=>show(Math.max(0,step-1));$("validateButton").onclick=()=>validate(false);$("saveOnly").onclick=()=>validate(true,false);$("checkWeather").onclick=runCheck;$("editAirports").onclick=()=>show(3);$("ackWeather").onchange=updateButtons;$("checkFilter").onchange=renderCheck;document.addEventListener("input",()=>{if(config)updateButtons()});
 $("guestEnabled").onchange=()=>{$("guestFields").hidden=!checked("guestEnabled");updateButtons()};
-$("legendLocation").onchange=drawLegend;$("count").onchange=drawLegend;$("displayType").onchange=()=>{if(val("displayType")==="st7796"){set("rotation",90);set("mode","rotate")}displayProfile()};$("backlightControl").onchange=displayProfile;$("sensor").onchange=displayProfile;$("rotation").onchange=displayProfile;$("radarEnabled").onchange=displayProfile;$("radarWebEnabled").onchange=displayProfile;$("radarRegion").onchange=displayProfile;$("previewPage").onchange=$("previewStation").onchange=()=>{$("screenPreview").hidden=true};$("renderPreview").onclick=renderPreview;$("assignments").oninput=preview;
+$("legendLocation").onchange=drawLegend;$("count").onchange=drawLegend;function updateDisplayCompatibility(){displayProfile();if(val("displayType")!=="none"&&!displayPages().length)check("page_decoded",true);displayProfile();updateButtons()}
+$("displayType").onchange=()=>{if(val("displayType")==="st7796")set("rotation",90);updateDisplayCompatibility()};$("backlightControl").onchange=displayProfile;$("sensor").onchange=displayProfile;$("rotation").onchange=updateDisplayCompatibility;for(const page of Object.keys(pageLabels))$("page_"+page).onchange=()=>{displayProfile();updateButtons()};$("radarWebEnabled").onchange=displayProfile;$("radarRegion").onchange=displayProfile;$("previewPage").onchange=$("previewStation").onchange=()=>{$("screenPreview").hidden=true};$("renderPreview").onclick=renderPreview;$("assignments").oninput=preview;
 ["day","night","budget","maxma","idlema"].forEach(id=>$(id).oninput=preview);
 $("exampleAirports").onclick=async()=>{try{const r=await fetch("/examples/great-lakes-airports.txt");if(!r.ok)throw Error("Example unavailable");set("importText",await r.text());status("Example loaded. Select Reverse only if your physical airport sequence is reversed, then replace assignments.")}catch(e){status(e.message,true)}};
 $("airportFile").onchange=async()=>{const f=$("airportFile").files[0];if(f){if(f.size>200000){status("Airport file is too large",true);return}set("importText",await f.text())}};
-$("importButton").onclick=async()=>{try{if(val("assignments").trim()&&!confirm("Replace existing airport assignments?"))return;const original=val("assignments");set("assignments","");let c;try{c=collect()}finally{set("assignments",original)}const result=await post("import",{config:c,lines:val("importText"),reverse:checked("reverseImport")});writeMapping(result.airports);set("displayAirports","");preview();status("Imported "+Object.keys(result.airports).length+" airport assignments.")}catch(e){status(e.message,true)}};
+$("importButton").onclick=async()=>{try{if(val("assignments").trim()&&!confirm("Replace existing airport assignments?"))return;const original=val("assignments"),subset=val("displayAirports");set("assignments","");set("displayAirports","");let c;try{c=collect()}finally{set("assignments",original);set("displayAirports",subset)}const result=await post("import",{config:c,lines:val("importText"),reverse:checked("reverseImport")});writeMapping(result.airports);preview();updateButtons();status("Imported "+Object.keys(result.airports).length+" airport assignments.")}catch(e){status(e.message,true)}};
 init();
 </script></body></html>

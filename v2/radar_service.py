@@ -2,18 +2,18 @@
 import logging
 import secrets
 import threading
+from config import physical_radar_enabled
 
 LOG = logging.getLogger(__name__)
 
 
 class RadarService:
     def __init__(self, config, stop, *, physical=True, web=True):
-        d, r = config["display"], config.get("radar", {})
+        r = config.get("radar", {})
         self.web_enabled = bool(web and r.get("web_enabled"))
         self.cache, self.error = None, ""
         self.generation = secrets.token_hex(8)
-        if not (self.web_enabled or (physical and r.get("enabled")
-                                    and d["mode"] in ("rotate", "radar"))):
+        if not (self.web_enabled or (physical and physical_radar_enabled(config))):
             return
         try:
             from radar import make_cache

@@ -12,7 +12,8 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 from config import DISPLAY_DEFAULTS, TFT_MODES, defaults, validate
-from display import run_tft, tft_selection
+from display import run_tft, tft_selection, display_selection, preview_selection
+from config import physical_radar_enabled
 from display_power import DigitalPresence, level_at
 from portal import SetupServer
 
@@ -82,6 +83,62 @@ class ConfigPowerTests(unittest.TestCase):
                          ["decoded","summary","alerts","raw","status"])
         self.assertEqual(tft_selection("rotate",codes,5),("decoded","KHTL",0))
         self.assertEqual(tft_selection("alerts",codes,3),("alerts","KHTL",3))
+
+
+class CustomRotationTests(unittest.TestCase):
+    def make_config(self, pages=("decoded", "radar")):
+        c=tft_config()
+        c["airports"]={"1":"KGDW","2":"KHTL","3":"KCAD"}
+        c["display"].update(mode="custom", pages=list(pages),
+                            airports=["KHTL","KGDW"], interval=5)
+        c["radar"].update(enabled="radar" in pages,history_minutes=60)
+        return c
+
+    def test_decoded_selected_airports_then_radar(self):
+        c=validate(self.make_config())
+        self.assertTrue(physical_radar_enabled(c))
+        codes=c["display"]["airports"]
+        self.assertEqual([display_selection(c,codes,i) for i in range(4)],
+                         [("decoded","KHTL",0),("decoded","KGDW",0),
+                          ("radar","KHTL",0),("decoded","KHTL",1)])
+        self.assertEqual(preview_selection(c,codes,10),("radar","KHTL",0,0))
+        self.assertEqual(preview_selection(c,codes,21),("radar","KHTL",0,11))
+        self.assertEqual(preview_selection(c,codes,22),("decoded","KHTL",1,0))
+
+    def test_mixed_pages_each_regional_page_once(self):
+        c=validate(self.make_config(("radar","raw","summary","decoded","status")))
+        codes=c["display"]["airports"]
+        self.assertEqual(c["display"]["pages"],["decoded","raw","summary","status","radar"])
+        self.assertEqual([display_selection(c,codes,i)[:2] for i in range(7)],
+                         [("decoded","KHTL"),("raw","KHTL"),("decoded","KGDW"),
+                          ("raw","KGDW"),("summary","KHTL"),("status","KHTL"),("radar","KHTL")])
+
+    def test_validation_and_oled(self):
+        for pages in ([],["bad"],["decoded","decoded"],"decoded",None):
+            c=self.make_config(("decoded",));c["display"]["pages"]=pages
+            with self.assertRaises(ValueError): validate(c)
+        c=self.make_config(("radar",));c["display"]["rotation"]=0
+        with self.assertRaises(ValueError): validate(c)
+        c=self.make_config(("radar",));c["radar"]["enabled"]=False
+        with self.assertRaises(ValueError): validate(c)
+        c=self.make_config(("decoded",));c["radar"]["enabled"]=True
+        with self.assertRaises(ValueError): validate(c)
+        c=self.make_config(("decoded","summary"));c["display"]["type"]="ssd1306"
+        with self.assertRaises(ValueError): validate(c)
+        c=self.make_config(("raw","decoded"));c["display"]["type"]="ssd1306"
+        c=validate(c);self.assertFalse(physical_radar_enabled(c))
+        self.assertEqual(display_selection(c,["KGDW","KHTL"],1),("raw","KGDW",0))
+        self.assertEqual(display_selection(c,["KGDW","KHTL"],4),("decoded","KGDW",1))
+
+    def test_radar_only_and_legacy(self):
+        c=validate(self.make_config(("radar",)))
+        self.assertEqual(display_selection(c,["KGDW","KHTL"],1),("radar","KGDW",1))
+        c["radar"]["animate"]=False
+        self.assertEqual(preview_selection(c,["KGDW","KHTL"],5),("radar","KGDW",1,0))
+        c["display"]["mode"]="rotate"
+        c=validate(c)
+        self.assertNotIn("pages",c["display"])
+        self.assertEqual(display_selection(c,["KGDW","KHTL"],5),("radar","KGDW",0))
 
 
 class FakePWM:
