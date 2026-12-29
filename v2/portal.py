@@ -97,10 +97,10 @@ class SetupServer(HTTPServer):
             guest = config["guest"]
             return (f'http://127.0.0.1:{guest["port"]}/' if guest["enabled"] else None), None
         self.stop_board()
-        new_board = VirtualBoard(config, checked)
+        new_board = VirtualBoard(config, checked, self.config_path.parent)
         self.board = new_board
         try:
-            self.guest = start_guest(config, new_board.store, new_board.radar)
+            self.guest = start_guest(config, new_board.store, new_board.radar, new_board.aircraft)
         except OSError as exc:
             # A guest port conflict must not prevent the LED simulator running.
             return None, f"Guest map could not start: {exc}"
@@ -167,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
             self.response(200, (Path(__file__).parent / "examples/great-lakes-airports.txt").read_bytes(), "text/plain; charset=utf-8")
         elif self.path == "/basemap.json":
             self.response(200, Path(__file__).with_name("basemap.json").read_bytes(), "application/geo+json")
-        elif self.path in ("/portal_session.js", "/radar_overlay.js", "/map_layers.js"):
+        elif self.path in ("/portal_session.js", "/radar_overlay.js", "/map_layers.js", "/aircraft_overlay.js"):
             self.response(200, Path(__file__).with_name(self.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         elif self.path == "/api/session":
             self.response(200, {"token": self.server.token, "managed":bool(self.server.runtime_socket)})

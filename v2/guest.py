@@ -24,10 +24,11 @@ CATEGORIES = ("VFR", "MVFR", "IFR", "LIFR", "PARTIAL", "STALE", "UNKNOWN")
 
 class GuestView:
     """Small allowlisted snapshot. Never return the complete configuration."""
-    def __init__(self, config, store, radar=None):
+    def __init__(self, config, store, radar=None, aircraft=None):
         self.config = config
         self.store = store
         self.radar = radar
+        self.aircraft = aircraft
         self.codes = sorted(set(config["airports"].values()))
         self.metadata = dict(config.get("station_metadata", {}))
         self.last_encoded = None
@@ -76,6 +77,7 @@ class GuestView:
         return {
             "title": c["guest"]["title"], "now": now, "stations": stations,
             "radar": self.radar.metadata() if self.radar else {"enabled":False},
+            "aircraft": self.aircraft.snapshot(guest=True) if self.aircraft else {"enabled":False},
             "colors": {key:c["colors"][key] for key in (*CATEGORIES, "THUNDER", "HIGH_WIND")},
             "phase_seconds": period, "cycle_offset": mono % (3*period),
             "alert_effects": {"wind": c["weather"]["wind_animation"],
@@ -149,10 +151,11 @@ class GuestHandler(BaseHTTPRequestHandler):
 class GuestServer(HTTPServer):
     allow_reuse_address = True
 
-    def __init__(self, config, store, port=None, radar=None):
-        self.view = GuestView(config, store, radar)
+    def __init__(self, config, store, port=None, radar=None, aircraft=None):
+        self.view = GuestView(config, store, radar, aircraft)
         self.assets = {
             "/": ((ASSETS / "guest.html").read_bytes(), "text/html; charset=utf-8", "no-cache"),
+            "/aircraft_overlay.js": ((ASSETS / "aircraft_overlay.js").read_bytes(), "text/javascript; charset=utf-8", "no-cache"),
             "/map_layers.js": ((ASSETS / "map_layers.js").read_bytes(), "text/javascript; charset=utf-8", "no-cache"),
             "/radar_overlay.js": ((ASSETS / "radar_overlay.js").read_bytes(), "text/javascript; charset=utf-8", "no-cache"),
             "/guest.js": ((ASSETS / "guest.js").read_bytes(), "text/javascript; charset=utf-8", "no-cache"),
@@ -174,7 +177,7 @@ class GuestServer(HTTPServer):
         self.thread.join(timeout=6)
 
 
-def start_guest(config, store, radar=None):
+def start_guest(config, store, radar=None, aircraft=None):
     if not config["guest"]["enabled"]:
         return None
-    return GuestServer(config, store, radar=radar)
+    return GuestServer(config, store, radar=radar, aircraft=aircraft)

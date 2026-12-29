@@ -10,6 +10,7 @@ import time
 from config import load
 from guest import start_guest
 from radar_service import RadarService
+from aircraft import AircraftService
 from display import run_display
 from display_power import PresenceState
 from led import OFF, Simulated, WS281x, brightness, frame, limit_frame
@@ -18,7 +19,7 @@ from weather import WeatherStore
 LOG = logging.getLogger("metarmap")
 
 
-def run(config, simulate, test_led=None, test_colors=False, *, stop=None, control=None):
+def run(config, simulate, test_led=None, test_colors=False, *, stop=None, control=None, state_dir=None):
     stop = stop if stop is not None else threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
@@ -45,8 +46,9 @@ def run(config, simulate, test_led=None, test_colors=False, *, stop=None, contro
         threading.Thread(target=store.run, args=(ids, config["weather"]["refresh_seconds"], stop),
                          name="weather", daemon=True).start()
         radar = RadarService(config, stop, physical=not simulate, web=config["guest"]["enabled"] or control is not None)
+        aircraft = AircraftService(config, stop, state_dir=state_dir, start=bool(config["guest"]["enabled"] or control is not None))
         try:
-            guest = start_guest(config, store, radar)
+            guest = start_guest(config, store, radar, aircraft)
             if guest:
                 LOG.info("Read-only guest map at %s (%s access)", guest.url, config["guest"]["access"])
         except OSError as exc:
@@ -55,7 +57,7 @@ def run(config, simulate, test_led=None, test_colors=False, *, stop=None, contro
         if control is not None:
             from virtual_board import BoardView
             control.guest_status = "running" if guest else "unavailable" if config["guest"]["enabled"] else "disabled"
-            control.attach(BoardView(config, store, radar, presence=presence))
+            control.attach(BoardView(config, store, radar, presence=presence, aircraft=aircraft))
         display_thread = None
         if not simulate and config["display"]["type"] != "none":
             display_thread = threading.Thread(target=run_display, args=(config, store, stop, radar, control.display_update if control else None, presence),
@@ -110,7 +112,7 @@ def main():
             LOG.info("Configuration valid: %d total LEDs, %d mapped airport LEDs",
                      c["hardware"]["led_count"], len(c["airports"]))
         else:
-            run(c, args.simulate, args.test_led, args.test_colors)
+            run(c, args.simulate, args.test_led, args.test_colors, state_dir=args.config.parent)
     except (OSError, ValueError) as exc:
         parser.exit(2, f"METARMap: {exc}\n")
 

@@ -14,6 +14,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--socket", type=Path, required=True)
+    parser.add_argument("--aircraft-state-dir", type=Path, default=None)
     parser.add_argument("--simulate", action="store_true", help="test without GPIO")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -37,7 +38,7 @@ def main():
             print(f"Configuration unavailable: {exc}; waiting for corrected setup.", flush=True)
             stop.wait()
             return
-        run(config, args.simulate, stop=stop, control=control)
+        run(config, args.simulate, stop=stop, control=control, state_dir=args.aircraft_state_dir or args.config.parent)
     finally:
         bridge.close()
 

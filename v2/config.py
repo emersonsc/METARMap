@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import tempfile
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from aircraft import DEFAULTS as AIRCRAFT_DEFAULTS, normalize_config as normalize_aircraft
 
 
 LEGEND_ITEMS = ("VFR", "MVFR", "IFR", "LIFR", "THUNDER", "WIND", "HIGH_WIND", "STALE", "UNKNOWN", "PARTIAL")
@@ -80,6 +81,7 @@ def defaults():
                     **deepcopy(DISPLAY_DEFAULTS)},
         "colors": deepcopy(PALETTE),
         "radar": deepcopy(RADAR_DEFAULTS),
+        "aircraft": deepcopy(AIRCRAFT_DEFAULTS),
         "guest": deepcopy(GUEST_DEFAULTS),
         "station_metadata": {},
     }
@@ -178,6 +180,7 @@ def validate(raw):
             raise ValueError("Guest map title must contain 1–80 characters")
         g["title"] = g["title"].strip()
         c["guest"] = {key:g[key] for key in GUEST_DEFAULTS}
+        c["aircraft"] = normalize_aircraft(c.get("aircraft", {}))
         meta = c.get("station_metadata", {})
         if not isinstance(meta, dict):
             raise ValueError("Station metadata must be an object")

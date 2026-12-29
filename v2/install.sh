@@ -49,7 +49,7 @@ activated=0
 trap 'if [[ $activated == 0 ]]; then rm -rf -- "$release"; fi' EXIT
 install -d -m 0755 "$release/v2" "$release/v2/examples"
 # Copy only application assets, never a checkout venv, configuration or tests.
-for name in config.py display.py display_power.py display_preview.py guest.py led.py managed.py metarmap.py portal.py preflight.py radar.py radar_service.py runtime_control.py tft.py tft_pages.py virtual_board.py weather.py setup.html board.html guest.html guest.css guest.js portal_session.js radar_overlay.js map_layers.js basemap.json requirements-pi.txt requirements-display.txt requirements-desktop.txt; do
+for name in aircraft.py aircraft_overlay.js config.py display.py display_power.py display_preview.py guest.py led.py managed.py metarmap.py portal.py preflight.py radar.py radar_service.py runtime_control.py tft.py tft_pages.py virtual_board.py weather.py setup.html board.html guest.html guest.css guest.js portal_session.js radar_overlay.js map_layers.js basemap.json requirements-pi.txt requirements-display.txt requirements-desktop.txt; do
   install -m 0644 "$source_dir/$name" "$release/v2/"
 done
 install -m 0644 "$source_dir/examples/great-lakes-airports.txt" "$release/v2/examples/"

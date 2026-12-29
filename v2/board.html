@@ -23,7 +23,7 @@ button,select{font:inherit;color:inherit;background:#20333e;border:1px solid #52
 <div class="stats"><div class="stat"><small>Airport stations</small><strong id="statAirports">—</strong></div><div class="stat"><small>Total LED positions</small><strong id="statLeds">—</strong></div><div class="stat"><small>Estimated LED output</small><strong id="statAmps">—</strong><small id="statBrightness"></small></div></div>
 <div class="dashboard">
 <section class="panel"><div class="panel-head"><h2>Virtual map</h2><div class="toolbar"><button id="geoTab" aria-pressed="true">Geographic</button><button id="wireTab" aria-pressed="false">LED chain</button></div><label class="row"><input type="checkbox" id="physical"> Preview configured brightness</label></div>
-<div id="geoView"><div class="map" id="map"><canvas id="base" aria-hidden="true"></canvas><canvas id="sectionalLayer" aria-hidden="true"></canvas><canvas id="radarLayer" aria-hidden="true"></canvas><canvas id="markers" aria-label="Geographic map of stations. Select a station using the station selector."></canvas><div class="map-controls"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="fit">Fit</button></div></div><div class="radar-controls"><label>Background <select id="mapBackground"><option value="basic">Basic map</option><option value="sectional">FAA sectional</option></select></label><label><input id="windBarbs" type="checkbox"> Wind barbs</label><small id="windBarbKey" hidden>Wind from · half barb 5 kt · full 10 kt · triangle 50 kt · ring calm · VRB variable</small><small id="sectionalStatus" role="status" hidden></small></div><div id="radarControls" class="radar-controls" hidden><label><input id="radarShow" type="checkbox"> Show radar</label><label>Opacity <input id="radarOpacity" type="range" min="15" max="100" value="65" aria-label="Radar opacity"></label><label><input id="radarLoop" type="checkbox"> Animate radar</label><small id="radarStatus" role="status"></small></div><div id="mapCaption" class="map-caption">Coordinates from AWC. Basemap: Natural Earth.</div></div>
+<div id="geoView"><div class="map" id="map"><canvas id="base" aria-hidden="true"></canvas><canvas id="sectionalLayer" aria-hidden="true"></canvas><canvas id="radarLayer" aria-hidden="true"></canvas><canvas id="markers" aria-label="Geographic map of stations. Select a station using the station selector."></canvas><div class="map-controls"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="fit">Fit</button></div></div><div class="radar-controls"><label>Background <select id="mapBackground"><option value="basic">Basic map</option><option value="sectional">FAA sectional</option></select></label><label><input id="windBarbs" type="checkbox"> Wind barbs</label><small id="windBarbKey" hidden>Wind from · half barb 5 kt · full 10 kt · triangle 50 kt · ring calm · VRB variable</small><small id="sectionalStatus" role="status" hidden></small></div><div id="radarControls" class="radar-controls" hidden><label><input id="radarShow" type="checkbox"> Show radar</label><label>Opacity <input id="radarOpacity" type="range" min="15" max="100" value="65" aria-label="Radar opacity"></label><label><input id="radarLoop" type="checkbox"> Animate radar</label><small id="radarStatus" role="status"></small></div><div id="aircraftControls" class="radar-controls" hidden><label><input id="aircraftShow" type="checkbox" checked> Show aircraft</label><label><input id="aircraftLabels" type="checkbox"> Callsigns</label><label><input id="aircraftTrails" type="checkbox"> Trails</label><label>Aircraft <select id="aircraftSelect" aria-label="Select aircraft"></select></label><small>Altitude: yellow below 5,000 ft · orange 5–15k · blue 15–30k · violet 30k+ · gray on ground</small><small id="aircraftStatus" role="status"></small><small id="aircraftDetail" role="status"></small></div><div id="mapCaption" class="map-caption">Coordinates from AWC. Basemap: Natural Earth.</div></div>
 <div class="wire" id="wireView" hidden></div>
 <div id="legend" class="legend"></div>
 </section>
@@ -36,6 +36,7 @@ button,select{font:inherit;color:inherit;background:#20333e;border:1px solid #52
 <script src="/portal_session.js"></script>
 <script src="/map_layers.js"></script>
 <script src="/radar_overlay.js"></script>
+<script src="/aircraft_overlay.js"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -52,6 +53,7 @@ const radarOverlay=new RadarOverlay({canvas:$("radarLayer"),controls:$("radarCon
  visible:()=>!$("geoView").hidden&&!$("dashboard").hidden});
 const sectionalOverlay=new SectionalOverlay({canvas:$("sectionalLayer"),select:$("mapBackground"),status:$("sectionalStatus"),
  projection:(w,h)=>bounds?projection(w,h):null,visible:()=>!$("geoView").hidden&&!$("dashboard").hidden});
+const aircraftOverlay=new AircraftOverlay({controls:$("aircraftControls"),toggle:$("aircraftShow"),labels:$("aircraftLabels"),trails:$("aircraftTrails"),status:$("aircraftStatus"),selector:$("aircraftSelect"),detail:$("aircraftDetail"),redraw:()=>{forceFrame=true;animate()}});
 $("mapBackground").onchange=()=>{drawBase();animate()};
 $("windBarbs").onchange=()=>{$("windBarbKey").hidden=!$("windBarbs").checked;forceFrame=true;animate()};
 function setStatus(message,error=false,extra=""){
@@ -87,6 +89,7 @@ function renderHealth(h){
  ["Pi uptime",timeSpan(h.uptime_seconds)],["Map uptime",timeSpan(h.runtime_seconds)],
  ["Backlight",h.screen_level==null?"Unavailable":Math.round(h.screen_level*100)+"%"],
  ["Pi power",h.undervoltage==null?"Unavailable":h.undervoltage?"Undervoltage now":h.undervoltage_occurred?"Undervoltage since boot":"No undervoltage flags"],
+ ["Aircraft",state?.aircraft?.enabled?(state.aircraft.aircraft.length+" positions · "+state.aircraft.sources.map(s=>s.state).join(", ")):"Disabled"],
  ["CPU throttle",h.throttled==null?"Unavailable":h.throttled?"Throttled now":h.throttled_occurred?"Throttled since boot":"No throttle flags"]];
  const box=$("healthMetrics");box.replaceChildren();
  for(const [label,value] of stats){const cell=document.createElement("div");cell.className="health-metric";const small=document.createElement("small");small.textContent=label;const strong=document.createElement("strong");strong.textContent=value;cell.append(small,strong);box.append(cell)}
@@ -228,6 +231,7 @@ function drawFrame(frameIndex){
    ctx.beginPath();ctx.arc(point.x,point.y,isSelected?7:4.5,0,Math.PI*2);
    ctx.fillStyle=rgb(color);ctx.fill();ctx.strokeStyle=isSelected?"#f4fff1":"#101820";ctx.lineWidth=isSelected?2:1;ctx.stroke();
   }
+  if(bounds)aircraftOverlay.draw(ctx,projection(w,h),w,h,lon=>wrap(lon,centerLon));
   const point=points.find(p=>p.pos===selected);
   if(point){ctx.font="bold 13px system-ui";const width=ctx.measureText(point.code).width+14,x=Math.min(w-width-4,Math.max(4,point.x+9)),y=Math.min(h-24,Math.max(4,point.y-27));ctx.fillStyle="#101820e8";ctx.fillRect(x,y,width,23);ctx.fillStyle="#ffffff";ctx.fillText(point.code,x+7,y+16)}
  }
@@ -255,13 +259,14 @@ overlay.addEventListener("pointermove",e=>{
 overlay.addEventListener("pointerup",e=>{
  if(drag&&!drag.moved){
   const rect=overlay.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
+  if(aircraftOverlay.pick(x,y)){drag=null;return}
   const nearest=[...points].sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0];
   if(nearest&&Math.hypot(nearest.x-x,nearest.y-y)<17)select(nearest.pos);
  }drag=null;
 });
 overlay.addEventListener("pointercancel",()=>{drag=null});
 new ResizeObserver(()=>drawBase()).observe($("map"));
-$("stop").onclick=async()=>{try{await post("board/stop");connected=false;state=null;radarOverlay.update(null);$("dashboard").hidden=true;$("empty").hidden=false;$("stop").disabled=true;setStatus("Virtual board stopped.")}catch(e){setStatus(e.message,true)}};
+$("stop").onclick=async()=>{try{await post("board/stop");connected=false;state=null;aircraftOverlay.update(null);radarOverlay.update(null);$("dashboard").hidden=true;$("empty").hidden=false;$("stop").disabled=true;setStatus("Virtual board stopped.")}catch(e){setStatus(e.message,true)}};
 async function updateScreen(){
  if(!state)return;
  $("screenType").textContent=state.display_type==="none"?"Disabled":state.display_type.toUpperCase();
@@ -294,6 +299,7 @@ async function poll(){
   if(coords!==fitKey){fitKey=coords;fitStations();drawBase()}
   $("statAirports").textContent=Object.keys(state.stations).length;$("statLeds").textContent=state.count;
   radarOverlay.update(state.radar);
+  aircraftOverlay.update(state.aircraft);
   updateLegend();updateDetail();forceFrame=true;
   const health=state.weather;
   const message=health.error?(health.partial?"AWC partial update — successful batches applied; remaining stations retain last observations: ":"AWC update failed — using last observations: ")+health.error:(health.last_success?"Weather service connected · ":"Waiting for first weather update · ")+(managed?"Physical map active":"Virtual board active");
@@ -301,14 +307,14 @@ async function poll(){
   setStatus(message,!!health.error,timing);
   await updateScreen();
  }catch(e){
-  connected=false;radarOverlay.update(state?.radar,false);$("stop").disabled=true;
+  connected=false;aircraftOverlay.update(state?.aircraft,false);radarOverlay.update(state?.radar,false);$("stop").disabled=true;
   if(managed){
    $("dashboard").hidden=true;$("empty").hidden=false;
    try{renderHealth(await post("runtime/health"));}catch(err){$("runtimeHealth").textContent=err.message}
    setStatus(e.message,e.code!==409);delay=3000;
   }else if(e.code===409){
    // The previous simulator was not persisted across a process restart.
-   failures=0;delay=5000;state=null;radarOverlay.update(null);boardKey="";$("empty").hidden=false;$("dashboard").hidden=true;
+   failures=0;delay=5000;state=null;aircraftOverlay.update(null);radarOverlay.update(null);boardKey="";$("empty").hidden=false;$("dashboard").hidden=true;
    setStatus("No virtual board is running. Open the setup wizard to apply settings.");
   }else{
    delay=Math.min(60000,5000*2**Math.min(failures++,4));

@@ -440,3 +440,52 @@ Live ADS-B traffic is planned separately, with explicit opt-in, attribution,
 an independent shared cache and a provider whose terms permit the intended
 deployment. A local receiver/feed is also a potential option. No aircraft
 queries are made by this release.
+
+## Optional aircraft overlay (development preview)
+
+In **Weather & power → Aircraft overlay**, enable aircraft tracking and choose one
+or more sources. The admin geographic map and (independently opted-in) guest map
+can show aircraft, callsign labels, altitude colors, short browser-local trails
+and click/select details. The existing weather LEDs, TFT, radar and station
+diagnostics are unchanged. No new Python packages are needed.
+
+- **Personal receiver**: supply the full JSON URL ending in `/aircraft.json`.
+  Examples: `http://piaware.local/skyaware/data/aircraft.json` and, if available,
+  `http://piaware.local/skyaware978/data/aircraft.json`. HTTPS also works; use
+  a direct endpoint without authentication or redirects. Each configured receiver
+  is polled every five seconds. The Pi does not need an ADS-B radio itself.
+- **ADSB.lol**: optionally use a keyless, ad-hoc key, or feeder key plan.
+  The service fits a bounded set of up to eight 250 NM query circles to the
+  verified airport locations. Requests are spaced at least 200, 100, or 15 seconds
+  apart respectively, across all circles, with additional delay on errors.
+  Keyless and ad-hoc service are intentionally slow and can have gaps in
+  displayed traffic. For continuous tracking, a feeder key or local receiver
+  is preferable. See [API limits](https://www.adsb.lol/docs/open-data/api) and
+  [licensing and plans](https://www.adsb.lol/sponsor). Data is ODbL 1.0.
+- **ADS-B Exchange**: experimental Community/RapidAPI and direct API adapters.
+  A valid subscription/key is necessary. At most one request every 330 seconds
+  per installation (across circles); a persisted quota timestamp survives normal
+  restarts. This is deliberately conservative for the 10,000/month Community
+  plan. It is **not** a live continuous regional feed at this quota; old positions
+  disappear, rather than being presented as live. Check your provider billing
+  limits and usage from other clients before enabling. See
+  [Developer Hub](https://www.adsbexchange.com/community/developer-hub/).
+  The installed service stores its pacing timestamp in
+  `/var/lib/metarmap-aircraft`; desktop previews store it beside their config.
+  Never run multiple installations against the same paid API key without
+  allocating separate budgets. Neither paid adapter is enabled by default.
+
+The map merges positions by hex identifier, retaining the newest received
+position; anonymous/non-ICAO IDs remain distinct from standard ICAO addresses.
+Position age is bounded at 120 seconds, with no extrapolation. Missing or
+unavailable aircraft are **not** evidence of clear airspace. Aircraft speed is
+ground speed, direction is track, and altitude is barometric when available.
+Trails are sampled received positions, not reconstructed trajectories.
+
+The private setup portal stores the keys and receiver URLs in its local
+configuration. They are never returned by the guest or board snapshot APIs.
+Guest sharing is separately opt-in per source; confirm provider permission
+and attribution obligations before publishing any network data. Local receiver
+sharing is also off by default. Do not expose the setup/admin port publicly.
+If the provider is unavailable, weather and hardware keep running. This is
+for informational visualization, not traffic separation or navigation.

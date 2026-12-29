@@ -172,6 +172,40 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <div class="notice">Anyone who can reach the guest port can view the map. The setup portal remains private. No Internet publishing is automatic; do not port-forward the development HTTP listener.</div>
 </div>
 
+<h3>Aircraft overlay (optional)</h3>
+<label><input id="aircraftEnabled" type="checkbox"> Enable aircraft tracking on the virtual map</label>
+<div id="aircraftFields" hidden>
+<p>Aircraft data is separate from METAR weather and never changes the physical LEDs or TFT. The server retrieves data once for all viewers.</p>
+<label><input id="aircraftLocal" type="checkbox"> Personal SkyAware / readsb receiver</label>
+<div id="aircraftLocalFields">
+<div class="fields">
+<label>1090 MHz aircraft JSON URL<input id="aircraftUrl0" type="url" placeholder="http://piaware.local/skyaware/data/aircraft.json"></label>
+<label>978 MHz aircraft JSON URL (optional)<input id="aircraftUrl1" type="url" placeholder="http://piaware.local/skyaware978/data/aircraft.json"></label>
+</div>
+<small>Use either or both URLs. Refreshes every 5 seconds; direct URL must return aircraft JSON without authentication or redirects.</small>
+<label><input id="aircraftGuestLocal" type="checkbox"> Also share personal receiver traffic with guest map visitors</label>
+</div>
+<label><input id="aircraftLol" type="checkbox"> ADSB.lol regional feed</label>
+<div id="aircraftLolFields" hidden>
+<div class="fields">
+<label>API access<select id="aircraftLolTier"><option value="anonymous">Keyless · 500 requests/day</option><option value="adhoc">Free ad-hoc key · 1,000/day</option><option value="feeder">Feeder key · 7,200/day</option></select></label>
+<label>API key<input id="aircraftLolKey" type="password" autocomplete="off"></label>
+</div>
+<small>Region follows verified airports. Requests are paced to the selected quota; free keyless and ad-hoc modes are too slow for continuous tracking. Data: ADSB.lol, ODbL.</small>
+<label><input id="aircraftGuestLol" type="checkbox"> Share ADSB.lol data on guest map (only if authorized under your plan and license)</label>
+</div>
+<label><input id="aircraftExchange" type="checkbox"> ADS-B Exchange (subscription required)</label>
+<div id="aircraftExchangeFields" hidden>
+<div class="fields">
+<label>API access<select id="aircraftExchangeKind"><option value="community">Community / RapidAPI</option><option value="direct">Direct API key</option></select></label>
+<label>API key<input id="aircraftExchangeKey" type="password" autocomplete="off"></label>
+</div>
+<small>Experimental integration. At most one request every 330 seconds per installation; multiple regions take longer. Confirm your subscription and quota before enabling. Other apps using the same key count against your quota.</small>
+<label><input id="aircraftGuestExchange" type="checkbox"> Share ADS-B Exchange traffic on guest map (requires permission from provider)</label>
+</div>
+<div class="notice">Aircraft sources may include stale or missing data. This is a visual aid, not a traffic advisory or navigation system. Public sharing is off by default.</div>
+</div>
+
 </section>
 <section data-step="5" hidden>
 <h2>Weather service check</h2>
@@ -252,6 +286,7 @@ function collect(){
   c.airports=mapping();
   // Metadata is derived from the completed weather check on save.
   c.station_metadata={};
+  c.aircraft={enabled:checked("aircraftEnabled"),local_enabled:checked("aircraftLocal"),local_urls:[val("aircraftUrl0").trim(),val("aircraftUrl1").trim()],lol_enabled:checked("aircraftLol"),lol_tier:val("aircraftLolTier"),lol_key:val("aircraftLolKey").trim(),exchange_enabled:checked("aircraftExchange"),exchange_kind:val("aircraftExchangeKind"),exchange_key:val("aircraftExchangeKey").trim(),guest_local:checked("aircraftGuestLocal"),guest_lol:checked("aircraftGuestLol"),guest_exchange:checked("aircraftGuestExchange")};
   c.guest={enabled:checked("guestEnabled"),title:val("guestTitle").trim(),port:num("guestPort"),access:val("guestAccess")};
   Object.assign(c.display,{type:val("displayType"),rotation:num("rotation"),interval:num("interval"),mode:val("displayType")==="none"?"decoded":"custom",i2c_address:val("address"),spi_cs:num("cs"),dc:num("dc"),reset:num("reset"),airports:displayPages().some(p=>stationPages.includes(p))?displayAirportCodes():[]});
   if(c.display.mode==="custom")c.display.pages=displayPages();else delete c.display.pages;
@@ -427,7 +462,18 @@ async function validate(save=false,apply=false){
  }catch(e){status(e.message,true)}
  finally{saving=false;updateButtons()}
 }
+function aircraftFields(){
+ $("aircraftFields").hidden=!checked("aircraftEnabled");
+ $("aircraftLocalFields").hidden=!checked("aircraftLocal");
+ $("aircraftLolFields").hidden=!checked("aircraftLol");
+ $("aircraftExchangeFields").hidden=!checked("aircraftExchange");
+ $("aircraftLolKey").disabled=val("aircraftLolTier")==="anonymous";
+}
 function loadForm(){
+ const a=config.aircraft;
+ check("aircraftEnabled",a.enabled);check("aircraftLocal",a.local_enabled);check("aircraftLol",a.lol_enabled);check("aircraftExchange",a.exchange_enabled);
+ set("aircraftUrl0",a.local_urls[0]);set("aircraftUrl1",a.local_urls[1]);set("aircraftLolTier",a.lol_tier);set("aircraftLolKey",a.lol_key);set("aircraftExchangeKind",a.exchange_kind);set("aircraftExchangeKey",a.exchange_key);
+ check("aircraftGuestLocal",a.guest_local);check("aircraftGuestLol",a.guest_lol);check("aircraftGuestExchange",a.guest_exchange);aircraftFields();
  set("guestTitle",config.guest.title);set("guestPort",config.guest.port);set("guestAccess",config.guest.access);check("guestEnabled",config.guest.enabled);$("guestFields").hidden=!config.guest.enabled;
  const h=config.hardware,d=config.display,w=config.weather,b=config.brightness,r=config.radar;
  const pages=d.mode==="custom"?d.pages:d.mode==="both"?stationPages:d.mode==="rotate"?["decoded","raw","summary","alerts","status",...(r.enabled?["radar"]:[])]:[d.mode];
@@ -455,6 +501,7 @@ async function init(){
 }
 $("next").onclick=()=>step===steps.length-1?validate(true,true):show(step+1);
 $("back").onclick=()=>show(Math.max(0,step-1));$("validateButton").onclick=()=>validate(false);$("saveOnly").onclick=()=>validate(true,false);$("checkWeather").onclick=runCheck;$("editAirports").onclick=()=>show(3);$("ackWeather").onchange=updateButtons;$("checkFilter").onchange=renderCheck;document.addEventListener("input",()=>{if(config)updateButtons()});
+for(const id of ["aircraftEnabled","aircraftLocal","aircraftLol","aircraftExchange","aircraftLolTier"])$(id).onchange=()=>{aircraftFields();updateButtons()};
 $("guestEnabled").onchange=()=>{$("guestFields").hidden=!checked("guestEnabled");updateButtons()};
 $("legendLocation").onchange=drawLegend;$("count").onchange=drawLegend;function updateDisplayCompatibility(){displayProfile();if(val("displayType")!=="none"&&!displayPages().length)check("page_decoded",true);displayProfile();updateButtons()}
 $("displayType").onchange=()=>{if(val("displayType")==="st7796")set("rotation",90);updateDisplayCompatibility()};$("backlightControl").onchange=displayProfile;$("sensor").onchange=displayProfile;$("rotation").onchange=updateDisplayCompatibility;for(const page of Object.keys(pageLabels))$("page_"+page).onchange=()=>{displayProfile();updateButtons()};$("radarWebEnabled").onchange=displayProfile;$("radarRegion").onchange=displayProfile;$("previewPage").onchange=$("previewStation").onchange=()=>{$("screenPreview").hidden=true};$("renderPreview").onclick=renderPreview;$("assignments").oninput=preview;

@@ -11,6 +11,7 @@ const radarOverlay=new RadarOverlay({canvas:$("radarLayer"),controls:$("radarCon
  fetchFrame:async(generation,stamp)=>"/api/radar/frame/"+generation+"/"+stamp,visible:()=>true});
 const sectionalOverlay=new SectionalOverlay({canvas:$("sectionalLayer"),select:$("mapBackground"),status:$("sectionalStatus"),
  projection:(w,h)=>bounds?projection(w,h):null,visible:()=>true});
+const aircraftOverlay=new AircraftOverlay({controls:$("aircraftControls"),toggle:$("aircraftShow"),labels:$("aircraftLabels"),trails:$("aircraftTrails"),status:$("aircraftStatus"),selector:$("aircraftSelect"),detail:$("aircraftDetail"),redraw:()=>{forceFrame=true;animate()}});
 $("mapBackground").onchange=()=>{drawBase();animate()};
 $("windBarbs").onchange=()=>{$("windBarbKey").hidden=!$("windBarbs").checked;forceFrame=true;animate()};
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
@@ -142,6 +143,7 @@ function drawFrame(index){
   const active=point.code===selected;
   ctx.beginPath();ctx.arc(point.x,point.y,active?7:4.5,0,Math.PI*2);ctx.fillStyle=rgb(s.frames[index]);ctx.fill();ctx.strokeStyle=active?"#f4fff1":"#101820";ctx.lineWidth=active?2:1;ctx.stroke()
  }
+ if(bounds)aircraftOverlay.draw(ctx,projection(w,h),w,h,lon=>wrap(lon,centerLon));
  const point=points.find(p=>p.code===selected&&matching(p.code,state.stations[p.code]));
  if(point){ctx.font="bold 13px system-ui";const width=ctx.measureText(point.code).width+14,x=Math.min(w-width-4,Math.max(4,point.x+9)),y=Math.min(h-24,Math.max(4,point.y-27));ctx.fillStyle="#101820e8";ctx.fillRect(x,y,width,23);ctx.fillStyle="#fff";ctx.fillText(point.code,x+7,y+16)}
 }
@@ -163,6 +165,7 @@ overlay.addEventListener("pointermove",e=>{
 });
 overlay.addEventListener("pointerup",e=>{
  if(!drag)return;if(!drag.moved&&state){const rect=overlay.getBoundingClientRect();let best=null,distance=15;
+ if(aircraftOverlay.pick(e.clientX-rect.left,e.clientY-rect.top)){drag=null;return}
  for(const p of points){if(!matching(p.code,state.stations[p.code]))continue;const d=Math.hypot(e.clientX-rect.left-p.x,e.clientY-rect.top-p.y);if(d<distance){best=p;distance=d}}if(best)select(best.code)}drag=null
 });
 overlay.addEventListener("pointercancel",()=>{drag=null});
@@ -178,6 +181,7 @@ async function poll(){
   const key=JSON.stringify(Object.entries(state.stations).map(([id,s])=>[id,s.location]));if(key!==fitKey){fitKey=key;fitStations();drawBase()}
   if(!state.stations[selected])selected=Object.keys(state.stations)[0]||"";
   radarOverlay.update(state.radar);
+  aircraftOverlay.update(state.aircraft);
   health();renderSummary();renderList();renderDetail();$("mapMessage").hidden=Object.values(state.stations).some(s=>s.location);
   if(!$("mapMessage").hidden)$("mapMessage").textContent="No located stations yet. Check the station list for available reports.";
   const alerts=Object.values(state.stations).filter(s=>s.thunder_alert||s.wind_alert).length;
@@ -187,10 +191,10 @@ async function poll(){
   legend.append(node("span",alerts+" active alert station"+(alerts===1?"":"s")));
   forceFrame=true;animate();
  }catch(e){
-  connected=false;radarOverlay.update(state?.radar,false);$("health").className="health offline";$("healthText").textContent="Guest map offline";
+  connected=false;aircraftOverlay.update(state?.aircraft,false);radarOverlay.update(state?.radar,false);$("health").className="health offline";$("healthText").textContent="Guest map offline";
   $("lastRefresh").textContent=state?"Last received snapshot: "+dateText(state.now):"Waiting for connection";
   $("mapMessage").hidden=false;$("mapMessage").textContent=state?"Connection lost · last received snapshot is not live.":"Unable to connect to the guest service. Retrying…";forceFrame=true;animate();
- }finally{setTimeout(poll,document.hidden?30000:10000)}
+ }finally{setTimeout(poll,document.hidden?30000:state?.aircraft?.enabled?5000:10000)}
 }
 fetch("/basemap.json").then(r=>{if(!r.ok)throw Error("Basemap unavailable");return r.json()}).then(data=>{geometry=data;drawBase();animate()}).catch(()=>{basemapFailed=true;drawBase();animate()});
 setInterval(animate,50);poll();

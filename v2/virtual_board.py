@@ -8,14 +8,16 @@ from led import brightness, frame, limit_frame
 from weather import WeatherStore, category
 from display import preview_selection, page_image
 from radar_service import RadarService
+from aircraft import AircraftService
 
 class BoardView:
     """Read-only view using a supplied weather store and radar worker."""
-    def __init__(self, config, store, radar, locations=None, entries=None, *, presence=None):
+    def __init__(self, config, store, radar, locations=None, entries=None, *, presence=None, aircraft=None):
         self.id = secrets.token_hex(8)
         self.config = config
         self.store, self.radar = store, radar
         self.presence = presence
+        self.aircraft = aircraft
         self.started = time.monotonic()
         metadata = config.get("station_metadata", {})
         self.locations = locations if locations is not None else {
@@ -62,7 +64,8 @@ class BoardView:
                 "level":level,"presence_dimmed":presence_factor < 1,"phase_seconds":phase_seconds,
                 "cycle_offset":mono%(3*phase_seconds),"weather":self.store.status(),
                 "display_type":c["display"]["type"],"display_interval":c["display"]["interval"],
-                "now":now,"radar":self.radar.metadata()}
+                "now":now,"radar":self.radar.metadata(),
+                "aircraft":self.aircraft.snapshot() if self.aircraft else {"enabled":False}}
 
     def screen(self):
         from config import DISPLAYS
@@ -92,13 +95,14 @@ class BoardView:
     
 class VirtualBoard(BoardView):
     """Desktop-only simulator: owns its own weather and radar workers."""
-    def __init__(self, config, checked):
+    def __init__(self, config, checked, state_dir=None):
         store = WeatherStore()
         store.update(checked.observations, checked.report["checked_at"])
         self.stop_event = threading.Event()
         radar = RadarService(config, self.stop_event)
+        aircraft = AircraftService(config, self.stop_event, state_dir=state_dir)
         super().__init__(config, store, radar, dict(checked.locations),
-                         {e["code"]:e for e in checked.report["entries"]})
+                         {e["code"]:e for e in checked.report["entries"]}, aircraft=aircraft)
         self.thread = threading.Thread(target=self._poll, daemon=True, name="virtual-weather")
         self.thread.start()
 
