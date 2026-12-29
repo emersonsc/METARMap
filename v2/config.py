@@ -34,6 +34,11 @@ STATION_PAGES = ("decoded", "raw")
 REGIONAL_PAGES = ("summary", "alerts", "status", "radar")
 
 
+def radar_loop_seconds(config):
+    """One one-second slot per six-minute observation, plus a latest-frame hold."""
+    return config["radar"]["history_minutes"] // 6 + 2
+
+
 def physical_radar_enabled(config):
     d = config["display"]
     return (d["type"] == "st7796" and d["rotation"] in (90, 270)

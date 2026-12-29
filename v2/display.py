@@ -3,7 +3,7 @@ import logging
 import time
 import threading
 from datetime import datetime, timezone
-from config import DISPLAYS, STATION_PAGES, REGIONAL_PAGES, physical_radar_enabled
+from config import DISPLAYS, STATION_PAGES, REGIONAL_PAGES, physical_radar_enabled, radar_loop_seconds
 from display_power import DigitalPresence, level_at
 from weather import category
 
@@ -127,12 +127,17 @@ def run_display(config, store, stop, radar_service=None, telemetry=None):
                 LOG.exception("Display shutdown failed")
 
 
-def tft_selection(mode, codes, tick, radar_enabled=False):
-    """Return the page type, airport and pagination counter for a display tick."""
+def tft_modes(mode, radar_enabled=False):
     modes = ("decoded", "summary", "alerts", "raw", "status") if mode == "rotate" else (
         ("decoded", "raw") if mode == "both" else (mode,))
     if mode == "rotate" and radar_enabled:
         modes += ("radar",)
+    return modes
+
+
+def tft_selection(mode, codes, tick, radar_enabled=False):
+    """Return the page type, airport and pagination counter for a display tick."""
+    modes = tft_modes(mode, radar_enabled)
     cycle, part = divmod(tick, len(modes))
     selected = modes[part]
     page = cycle if selected in ("summary", "alerts", "status") else cycle // len(codes)
@@ -162,16 +167,23 @@ def display_selection(config, codes, tick):
 
 
 def page_duration(config, mode):
-    duration = config["display"]["interval"]
     if mode == "radar" and config["radar"]["animate"]:
-        duration = max(duration, config["radar"]["history_minutes"] // 6 + 2)
-    return duration
+        return 2 * radar_loop_seconds(config)
+    return config["display"]["interval"]
 
 
 def preview_selection(config, codes, elapsed):
-    """Custom rotation uses the same page lengths as the physical display."""
+    """Use the physical display's nominal page lengths, including legacy radar."""
     d = config["display"]
     if d["mode"] != "custom":
+        if physical_radar_enabled(config):
+            modes = tft_modes(d["mode"], True)
+            durations = [page_duration(config, mode) for mode in modes]
+            cycle, offset = divmod(elapsed, sum(durations))
+            for part, duration in enumerate(durations):
+                if offset < duration:
+                    return (*display_selection(config, codes, int(cycle)*len(modes)+part), offset)
+                offset -= duration
         tick = int(elapsed / d["interval"])
         return (*display_selection(config, codes, tick), elapsed % d["interval"])
     playlist = rotation_playlist(config, codes)
@@ -199,7 +211,9 @@ def run_tft(config, store, stop, dev, radar_service=None, telemetry=None):
     radar_enabled = physical_radar_enabled(config)
     radar_cache, radar_thread, radar_error = None, None, ""
     radar_stop = threading.Event()
-    active_mode, radar_start, radar_next = None, 0.0, 0.0
+    active_mode, radar_next, radar_step = None, 0.0, 0
+    radar_animate = config.get("radar", {}).get("animate", False)
+    loop_seconds = radar_loop_seconds(config) if radar_enabled and radar_animate else None
     try:
         if radar_enabled and radar_service is not None:
             radar_cache, radar_error = radar_service.cache, radar_service.error
@@ -246,18 +260,25 @@ def run_tft(config, store, stop, dev, radar_service=None, telemetry=None):
                     tick += 1
                     next_render = mono+page_duration(config, active_mode)
                     if active_mode == "radar":
-                        radar_start, radar_next = mono, mono
+                        radar_step, radar_next = 0, mono
+                        if loop_seconds is not None:
+                            # Advance only after both loops have been rendered and
+                            # their final frame held, even if SPI drawing runs slowly.
+                            next_render = float("inf")
                     else:
                         image = tft_page(dev.size, config, code, store.snapshot(), now, active_mode, page)
                         dev.display(image)
                         if telemetry: telemetry(image=image)
                 if active_mode == "radar" and mono >= radar_next:
                     from radar import render
-                    image = render(radar_cache, mono-radar_start, error=radar_error,
-                                   animate=config["radar"]["animate"])
+                    image = render(radar_cache, radar_step, error=radar_error,
+                                   animate=radar_animate, loop_seconds=loop_seconds)
                     dev.display(image)
                     if telemetry: telemetry(image=image)
-                    radar_next = mono+1
+                    radar_step += 1
+                    radar_next = time.monotonic()+1
+                    if loop_seconds is not None and radar_step >= 2*loop_seconds:
+                        next_render = radar_next
             if level != last_level:
                 dev.set_brightness(level)
                 if telemetry: telemetry(level=level)

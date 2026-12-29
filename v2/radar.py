@@ -479,12 +479,15 @@ def make_cache(config):
     return RadarCache(bounds, base, overlay, count, web=web)
 
 
-def render(cache, elapsed=0, now=None, error="", animate=True):
+def render(cache, elapsed=0, now=None, error="", animate=True, loop_seconds=None):
     """Render currently cached radar without issuing network requests."""
     frames, issue = cache.snapshot() if cache is not None else ((), error)
     if not frames:
         return page(None, None, issue, now=now)
-    idx = min(int(max(0,elapsed)) % (len(frames)+1), len(frames)-1) if animate else len(frames)-1
+    # The configured loop duration stays stable when observations are missing.
+    # Replay only real available frames, holding the latest for the remaining slots.
+    period = loop_seconds if loop_seconds is not None else len(frames)+1
+    idx = min(int(max(0,elapsed)) % period, len(frames)-1) if animate else len(frames)-1
     return page(frames[idx], frames[-1].stamp, issue, now=now)
 
 

@@ -114,12 +114,24 @@ class RadarDataTest(unittest.TestCase):
         self.assertEqual(cache.snapshot()[0],frames)
         self.assertTrue(cache.snapshot()[1])
 
+    def test_configured_loop_restarts_twice_and_holds_latest_when_partial(self):
+        from radar import render, RadarFrame
+        cache=Mock()
+        for count, period in ((6,7),(11,12),(3,12)):
+            frames=tuple(RadarFrame(self.now+timedelta(minutes=6*i),None) for i in range(count))
+            cache.snapshot.return_value=(frames,"")
+            with patch("radar.page",side_effect=lambda frame,*args,**kwargs:frame):
+                shown=[render(cache,step,loop_seconds=period) for step in range(2*period)]
+                loop=list(frames)+[frames[-1]]*(period-count)
+                self.assertEqual(shown,loop*2)
+                self.assertEqual(render(cache,0,animate=False,loop_seconds=period),frames[-1])
+
     def test_scheduler_radar_and_weather_pages(self):
         from display import run_tft
         c=enabled()
         c["display"]["interval"]=5
         c=validate(c)
-        times=list(range(31))
+        times=list(range(40))
         class Clock:
             index=0
             def monotonic(self): return times[self.index]
@@ -138,7 +150,7 @@ class RadarDataTest(unittest.TestCase):
              patch("display.time.monotonic",side_effect=clock.monotonic), \
              patch("display.time.time",return_value=1798550000):
             run_tft(c,store,clock,dev)
-        self.assertEqual(draw_weather.call_count,5)
-        self.assertGreater(draw_radar.call_count,1)
+        self.assertEqual(draw_weather.call_count,6)
+        self.assertEqual([call.args[1] for call in draw_radar.call_args_list],list(range(14)))
         fake_cache.run.assert_called_once()
         self.assertTrue(fake_cache.run.call_args.args[0].is_set())

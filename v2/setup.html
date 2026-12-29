@@ -120,7 +120,7 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <label>Radar extent<select id="radarRegion"><option value="auto">Automatically fit verified airports</option><option value="custom">Custom geographic bounds</option></select></label>
 <label>Radar history<select id="radarHistory"><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
 </div>
-<label id="radarAnimateOption"><input id="radarAnimate" type="checkbox"> Animate historical radar frames on TFT</label>
+<label id="radarAnimateOption"><input id="radarAnimate" type="checkbox"> Animate historical radar frames on TFT <small>Automatically plays two full loops before advancing to the next layout.</small></label>
 <div class="fields" id="radarBounds" hidden>
 <label>West longitude<input id="radarWest" type="number" min="-180" max="180" step="0.1"></label>
 <label>South latitude<input id="radarSouth" type="number" min="-80" max="80" step="0.1"></label>
@@ -233,10 +233,10 @@ function rotationSummary(){
    const codes=displayAirportCodes();let count=codes.length;
    if(!count){try{count=new Set(Object.values(mapping())).size}catch{}}
    const duration=(count*station.length+regional.length)*num("interval")+
-     (regional.includes("radar")&&checked("radarAnimate")?Math.max(0,num("radarHistory")/6+2-num("interval")):0);
+     (regional.includes("radar")&&checked("radarAnimate")?2*(num("radarHistory")/6+2)-num("interval"):0);
    const groups=[];
    if(station.length)groups.push(station.map(p=>pageLabels[p]).join(" + ")+" for "+(codes.length?codes.join(", "):"every mapped airport"+(count?" ("+count+")":"")));
-   if(regional.length)groups.push(regional.map(p=>pageLabels[p]).join(" → "));
+   if(regional.length)groups.push(regional.map(p=>pageLabels[p]+(p==="radar"&&checked("radarAnimate")?" (two loops, ~"+(2*(num("radarHistory")/6+2))+" sec)":"")).join(" → "));
    text=groups.join(" → ")+" → repeat.";
    if(station.length&&codes.length){try{const mapped=new Set(Object.values(mapping()));const missing=codes.filter(code=>!mapped.has(code));if(missing.length)text+=" Not yet mapped: "+missing.join(", ")+". Add them in the Airports step or correct the display subset."}catch{}}
    if((count||!station.length)&&Number.isFinite(duration)&&duration>0)text+=" Approx. "+(duration>=60?(duration/60).toFixed(1)+" min":duration+" sec")+" per rotation.";

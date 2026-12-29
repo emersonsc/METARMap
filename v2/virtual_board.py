@@ -79,9 +79,11 @@ class BoardView:
         if d["type"]=="st7796":
             from tft_pages import tft_page
             if mode == "radar":
+                from config import radar_loop_seconds
                 from radar import render
                 return render(self.radar.cache, elapsed,
-                              error=self.radar.error, animate=c["radar"]["animate"])
+                              error=self.radar.error, animate=c["radar"]["animate"],
+                              loop_seconds=radar_loop_seconds(c))
             return tft_page(size,c,code,reports,now,mode,page)
         return page_image(size,d["type"]=="ssd1351",c,code,reports.get(code),now,mode=="raw",page)
 

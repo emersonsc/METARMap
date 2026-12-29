@@ -102,8 +102,27 @@ class CustomRotationTests(unittest.TestCase):
                          [("decoded","KHTL",0),("decoded","KGDW",0),
                           ("radar","KHTL",0),("decoded","KHTL",1)])
         self.assertEqual(preview_selection(c,codes,10),("radar","KHTL",0,0))
-        self.assertEqual(preview_selection(c,codes,21),("radar","KHTL",0,11))
-        self.assertEqual(preview_selection(c,codes,22),("decoded","KHTL",1,0))
+        self.assertEqual(preview_selection(c,codes,33),("radar","KHTL",0,23))
+        self.assertEqual(preview_selection(c,codes,34),("decoded","KHTL",1,0))
+
+    def test_automatic_radar_duration_independent_of_weather_interval(self):
+        from display import page_duration
+        c=validate(self.make_config())
+        for minutes, duration in ((30,14),(60,24)):
+            for interval in (5,10,60):
+                c["radar"]["history_minutes"]=minutes
+                c["display"]["interval"]=interval
+                self.assertEqual(page_duration(c,"radar"),duration)
+                self.assertEqual(page_duration(c,"decoded"),interval)
+                codes=c["display"]["airports"]
+                self.assertEqual(preview_selection(c,codes,2*interval+duration-1),
+                                 ("radar","KHTL",0,duration-1))
+                self.assertEqual(preview_selection(c,codes,2*interval+duration),
+                                 ("decoded","KHTL",1,0))
+        c["display"]["mode"]="rotate"
+        c["display"]["interval"]=10
+        self.assertEqual(preview_selection(c,["KGDW","KHTL"],73),("radar","KGDW",0,23))
+        self.assertEqual(preview_selection(c,["KGDW","KHTL"],74),("decoded","KHTL",0,0))
 
     def test_mixed_pages_each_regional_page_once(self):
         c=validate(self.make_config(("radar","raw","summary","decoded","status")))
