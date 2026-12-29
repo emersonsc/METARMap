@@ -333,6 +333,34 @@ The tests use the configured daytime brightness and enforce the same estimated c
 - Sunrise/sunset schedules, OLED burn-in mitigation, persistent weather cache, TAF and MQTT.
 - Browser visual QA on Windows and Pi performance/physical dependency verification. Virtual geographic board, LED-chain simulation, and local/trusted-LAN guest hosting are implemented; custom chart upload/calibration and external publication remain planned.
 
+### Planned admin-panel software updates (before stable V2 release)
+
+The installed Pi should be able to stay current without SSH, Git commands or
+manually rerunning the installer. This is planned work, not an implemented
+feature yet.
+
+- Display the installed version, latest compatible release, release notes,
+  update availability, last checked time, and update progress/result.
+- Provide **Check for updates** and **Install update** actions. Check regularly
+  in the background; make automatic installation an explicit opt-in (off by
+  default). Make stable releases the normal update channel and keep
+  development/pre-release builds separate.
+- Use published, authenticated release artifacts and verify their integrity and
+  compatibility before activation. Restrict the privileged updater to a
+  narrow authenticated local control interface; never accept arbitrary
+  commands or update URLs from browser requests. Guests cannot trigger updates.
+- Download and stage dependencies in the existing versioned release layout
+  while the map continues to run. Preserve settings, airport/LED assignments,
+  legend, display calibration and installation-specific assets.
+- Activate the staged release and restart the systemd services only when
+  ready. Verify runtime and portal health, automatically restore the previous
+  release and compatible configuration on failure, and provide a manual
+  rollback and useful update logs.
+- Prevent overlapping update jobs and support interruption/power-loss
+  recovery. Test successful upgrades, rejected artifacts, failed health
+  checks, recovery, rollback, and opt-in/out behavior on a simulated
+  installation and Raspberry Pi hardware before releasing the feature.
+
 ## Optional read-only guest map
 
 The core app is fully usable without guest hosting, a custom chart or an external hosting account. The guest map is **off by default**, including when loading existing configuration files.
