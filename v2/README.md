@@ -421,6 +421,9 @@ physical LEDs, wind alerts, the LED-chain view or the TFT display.
   [VFR sectional tile layer](https://tiles.arcgis.com/tiles/ssFJjBXIUyZDrSYZ/arcgis/rest/services/VFR_Sectional/MapServer)
   from the visitor's browser only when selected. The application reprojects
   the tiles to its geographic map so airport and radar overlays stay aligned.
+  The service populates zoom levels 8–12; regional views use downscaled
+  level-8 tiles, while very broad views require zooming in to avoid requesting
+  excessive tiles.
   The basic map remains underneath; failed tile requests leave it visible.
   Chart coverage varies, particularly outside the United States. This is not
   a Canadian VNC replacement or a substitute for a current navigation chart.

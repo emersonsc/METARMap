@@ -16,7 +16,8 @@ test("wind barbs use sustained speed, nearest five knots, and wind-from directio
 });
 test("sectional tile plan covers Great Lakes, with bounded official tile URLs",()=>{
  const p=makeProjection(-85,44,75,1000,650),tiles=sectionalPlan(p,1000,650);
- assert.ok(tiles.length>0&&tiles.length<=64);
+ assert.ok(tiles.length>0&&tiles.length<=256);
+ assert.ok(tiles.every(t=>t.n===256&&t.key.startsWith("8/"))); // Never request unsupported zoom 6 or 7.
  assert.ok(tiles.every(t=>/^https:\/\/tiles\.arcgis\.com\/tiles\/ssFJjBXIUyZDrSYZ\/arcgis\/rest\/services\/VFR_Sectional\/MapServer\/tile\/\d+\/\d+\/\d+$/.test(t.url)));
  const left=Math.min(...tiles.map(t=>p.x(t.x*360/t.n-180)));
  const right=Math.max(...tiles.map(t=>p.x((t.x+1)*360/t.n-180)));
@@ -40,4 +41,15 @@ test("tile painting matches projection at both vertical tile edges",()=>{
  assert.equal(calls[0][5],p.x(t.x*360/t.n-180));
  assert.equal(calls[0][6],p.y(tileLatitude(t.y,t.n)));
  const last=calls.at(-1);assert.ok(Math.abs(last[6]+last[8]-.2-p.y(tileLatitude(t.y+1,t.n)))<1e-8);
+});
+
+test("typical overview is populated at the FAA minimum LOD even when the natural zoom is lower",()=>{
+ const w=1026,h=652,p=makeProjection(-85.7,44.6,72,w,h),tiles=sectionalPlan(p,w,h);
+ assert.ok(tiles.length>64&&tiles.length<=256);
+ assert.ok(tiles.every(t=>t.key.startsWith("8/")));
+});
+test("detailed views cannot request a level above the FAA published maximum",()=>{
+ const tiles=sectionalPlan(makeProjection(-85,44,10000,1000,650),1000,650);
+ assert.ok(tiles.length>0);
+ assert.ok(tiles.every(t=>t.key.startsWith("12/")));
 });

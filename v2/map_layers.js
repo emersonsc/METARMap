@@ -2,23 +2,34 @@
 // Browser-only optional map layers. No chart requests are made by the Pi.
 const SECTIONAL_URL="https://tiles.arcgis.com/tiles/ssFJjBXIUyZDrSYZ/arcgis/rest/services/VFR_Sectional/MapServer/tile";
 const MERCATOR_LIMIT=85.05112878;
+// FAA's tile cache advertises resolutions 0–23, but its published
+// minimum and maximum populated levels are 8 and 12. Requests for level
+// 7 and below return 404. Allow downscaled level-8 tiles on regional views.
+const SECTIONAL_MIN_LOD=8, SECTIONAL_MAX_LOD=12;
+const SECTIONAL_TILE_BUDGET=256, SECTIONAL_CACHE_BUDGET=320;
 function sectionalPlan(p,w,h){
  const px=p.scale*p.cos;
  if(!Number.isFinite(px)||px<=0||w<=0||h<=0)return [];
- const z=Math.max(5,Math.min(12,Math.round(Math.log2(px*360/256))));
- const n=2**z,west=-p.x(0)/px,east=(w-p.x(0))/px;
+ const preferred=Math.max(SECTIONAL_MIN_LOD,Math.min(SECTIONAL_MAX_LOD,Math.round(Math.log2(px*360/256))));
+ const west=-p.x(0)/px,east=(w-p.x(0))/px;
  const north=Math.min(MERCATOR_LIMIT,p.y(0)/p.scale),south=Math.max(-MERCATOR_LIMIT,(p.y(0)-h)/p.scale);
  if(south>=north)return [];
- const ty=lat=>(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)*n/2;
- const x0=Math.floor((west+180)*n/360),x1=Math.ceil((east+180)*n/360)-1;
- const y0=Math.max(0,Math.floor(ty(north))),y1=Math.min(n-1,Math.ceil(ty(south))-1);
- if((x1-x0+1)*(y1-y0+1)>64)return [];
- const plan=[];
- for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-  const wrapped=(x%n+n)%n,key=z+"/"+y+"/"+wrapped;
-  plan.push({x,y,n,key,url:SECTIONAL_URL+"/"+key});
+ for(let z=preferred;z>=SECTIONAL_MIN_LOD;z--){
+  const n=2**z,ty=lat=>(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)*n/2;
+  const x0=Math.floor((west+180)*n/360),x1=Math.ceil((east+180)*n/360)-1;
+  const y0=Math.max(0,Math.floor(ty(north))),y1=Math.min(n-1,Math.ceil(ty(south))-1);
+  if((x1-x0+1)*(y1-y0+1)>SECTIONAL_TILE_BUDGET)continue;
+  const plan=[];
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+   const wrapped=(x%n+n)%n,key=z+"/"+y+"/"+wrapped;
+   plan.push({x,y,n,key,url:SECTIONAL_URL+"/"+key});
+  }
+  // Prioritize the tiles around the current center, then fill the edges.
+  const cx=(x0+x1)/2,cy=(y0+y1)/2;
+  plan.sort((a,b)=>((a.x-cx)**2+(a.y-cy)**2)-((b.x-cx)**2+(b.y-cy)**2));
+  return plan;
  }
- return plan;
+ return [];
 }
 function tileLatitude(y,n){return Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI}
 function paintSectionalTile(ctx,img,t,p){
@@ -34,7 +45,7 @@ function paintSectionalTile(ctx,img,t,p){
 class SectionalOverlay{
  constructor({canvas,select,status,projection,visible}){
   Object.assign(this,{canvas,select,status,projection,visible});
-  this.cache=new Map();this.pending=0;this.plan=[];this.timer=null;
+  this.cache=new Map();this.pending=0;this.plan=[];this.timer=null;this.paintQueued=false;
  }
  draw(){
   clearTimeout(this.timer);
@@ -67,7 +78,12 @@ class SectionalOverlay{
    else if(entry?.failed)failed++;
   }
   const total=this.plan.length;
-  this.status.textContent="FAA sectional · "+(!total?"Zoom in for chart coverage":loaded===total?"Tiles loaded":failed+loaded===total?"Some tiles unavailable; basic map remains underneath":"Loading chart tiles…")+" · Coverage varies · Not for navigation";
+  this.status.textContent="FAA sectional · "+(!total?"Zoom in for chart coverage":loaded===total?"Tiles loaded":failed===total?"Chart tiles unavailable; basic map shown":failed+loaded===total?loaded+"/"+total+" tiles loaded; basic map under missing tiles":"Loading "+loaded+"/"+total+" chart tiles…")+" · Coverage varies · Not for navigation";
+ }
+ queuePaint(){
+  if(this.paintQueued)return;
+  this.paintQueued=true;
+  requestAnimationFrame(()=>{this.paintQueued=false;this.paint()});
  }
  pump(){
   if(!this.p||this.select.value!=="sectional"||!this.visible())return;
@@ -82,10 +98,10 @@ class SectionalOverlay{
     if(success)entry.image=img;else entry.failed=Date.now();
     const active=new Set(this.plan.map(tile=>tile.key));
     for(const [key,item] of this.cache){
-     if(this.cache.size<=128)break;
+     if(this.cache.size<=SECTIONAL_CACHE_BUDGET)break;
      if(!item.pending&&!active.has(key))this.cache.delete(key);
     }
-    this.paint();this.pump();
+    this.queuePaint();this.pump();
    };
    img.onload=()=>done(true);img.onerror=()=>done(false);img.src=t.url;
   }
