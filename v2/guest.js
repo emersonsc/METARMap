@@ -9,6 +9,10 @@ let state=null,geometry=null,basemapFailed=false,connected=false,selected="",fil
 const radarOverlay=new RadarOverlay({canvas:$("radarLayer"),controls:$("radarControls"),toggle:$("radarShow"),
  opacity:$("radarOpacity"),loop:$("radarLoop"),status:$("radarStatus"),projection:(w,h)=>bounds?projection(w,h):null,
  fetchFrame:async(generation,stamp)=>"/api/radar/frame/"+generation+"/"+stamp,visible:()=>true});
+const sectionalOverlay=new SectionalOverlay({canvas:$("sectionalLayer"),select:$("mapBackground"),status:$("sectionalStatus"),
+ projection:(w,h)=>bounds?projection(w,h):null,visible:()=>true});
+$("mapBackground").onchange=()=>{drawBase();animate()};
+$("windBarbs").onchange=()=>{$("windBarbKey").hidden=!$("windBarbs").checked;forceFrame=true;animate()};
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 $("animate").checked=!reduced.matches;
 const dateText=epoch=>epoch?new Date(epoch*1000).toISOString().replace("T"," ").slice(0,16)+" UTC":"Not yet available";
@@ -125,12 +129,14 @@ function drawBase(){
   if(x>=-15&&x<=w+15&&y>=-15&&y<=h+15)points.push({code,x,y});
  }
  const missing=Object.values(state.stations).filter(s=>!s.location).length;
- $("mapCaption").textContent=(basemapFailed?"Basemap unavailable · Coordinate grid only. ":"Coordinates: AWC · Basemap: Natural Earth. ")+(missing?missing+" station(s) without coordinates; search to see their reports.":"All station coordinates available.")+" Not a sectional chart.";
+ $("mapCaption").textContent=(basemapFailed?"Basemap unavailable · Coordinate grid only. ":"Coordinates: AWC · Basemap: Natural Earth. ")+(missing?missing+" station(s) without coordinates; search to see their reports.":"All station coordinates available.")+($("mapBackground").value==="sectional"?" FAA chart tiles may not cover this entire view.":" Not a sectional chart.");
+ sectionalOverlay.draw();
  radarOverlay.draw();
  forceFrame=true;
 }
 function drawFrame(index){
  if(!state||!base.clientWidth)return;const w=base.clientWidth,h=base.clientHeight;ctx.clearRect(0,0,w,h);
+ if($("windBarbs").checked)for(const point of points){const s=state.stations[point.code];if(matching(point.code,s))drawWindBarb(ctx,point.x,point.y,s)}
  for(const point of points){
   const s=state.stations[point.code];if(!matching(point.code,s))continue;
   const active=point.code===selected;

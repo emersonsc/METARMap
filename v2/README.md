@@ -409,3 +409,31 @@ The guest listener uses a separate port and serves only a fixed set of static as
 The bundled Natural Earth map is generic and works without a chart. Future work includes upload of an authorized chart/photo, image calibration or manual marker placement by normalized coordinates, and optional external publishing without bundling a builder's personal chart. This keeps the reusable baseline independent of any specific print.
 
 MIT license: see the original repository's LICENSE.
+
+### Optional geographic map layers
+
+Both the administration virtual map and the read-only guest map include a
+**Background** selector and **Wind barbs** checkbox. They are per-view
+controls, initially off (basic map and no barbs). They never change
+physical LEDs, wind alerts, the LED-chain view or the TFT display.
+
+- **FAA sectional** loads the FAA Aeronautical Information Services
+  [VFR sectional tile layer](https://tiles.arcgis.com/tiles/ssFJjBXIUyZDrSYZ/arcgis/rest/services/VFR_Sectional/MapServer)
+  from the visitor's browser only when selected. The application reprojects
+  the tiles to its geographic map so airport and radar overlays stay aligned.
+  The basic map remains underneath; failed tile requests leave it visible.
+  Chart coverage varies, particularly outside the United States. This is not
+  a Canadian VNC replacement or a substitute for a current navigation chart.
+  Internet access to the FAA's ArcGIS tile host is required for this option;
+  the original locally bundled basemap remains available without it.
+- **Wind barbs** show reported sustained wind from its reported direction.
+  A half barb indicates 5 kt, a full barb 10 kt, a triangle 50 kt (rounded
+  to the nearest 5 kt); a circle indicates calm, and VRB indicates variable
+  direction. Missing direction, stale and unknown reports do not get a
+  directional barb. Gusts remain available in station details and alerts.
+- Radar is a separate overlay and may be displayed on either background.
+
+Live ADS-B traffic is planned separately, with explicit opt-in, attribution,
+an independent shared cache and a provider whose terms permit the intended
+deployment. A local receiver/feed is also a potential option. No aircraft
+queries are made by this release.

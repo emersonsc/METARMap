@@ -95,7 +95,7 @@ class GuestTests(unittest.TestCase):
     def test_allowlist_and_http_methods(self):
         server = GuestServer(self.config, self.store, port=0)
         try:
-            for path in ("", "guest.js", "guest.css", "basemap.json", "api/state"):
+            for path in ("", "guest.js", "guest.css", "map_layers.js", "basemap.json", "api/state"):
                 with urlopen(server.url+path, timeout=3) as r:
                     self.assertEqual(r.status, 200)
                     self.assertTrue(r.read())

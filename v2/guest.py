@@ -115,7 +115,7 @@ class GuestHandler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; script-src 'self'; style-src 'self'; "
-                         "connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
+                         "connect-src 'self'; img-src 'self' data: https://tiles.arcgis.com; frame-ancestors 'none'; "
                          "base-uri 'none'; form-action 'none'; object-src 'none'")
         self.end_headers()
         if self.command != "HEAD":
@@ -153,6 +153,7 @@ class GuestServer(HTTPServer):
         self.view = GuestView(config, store, radar)
         self.assets = {
             "/": ((ASSETS / "guest.html").read_bytes(), "text/html; charset=utf-8", "no-cache"),
+            "/map_layers.js": ((ASSETS / "map_layers.js").read_bytes(), "text/javascript; charset=utf-8", "no-cache"),
             "/radar_overlay.js": ((ASSETS / "radar_overlay.js").read_bytes(), "text/javascript; charset=utf-8", "no-cache"),
             "/guest.js": ((ASSETS / "guest.js").read_bytes(), "text/javascript; charset=utf-8", "no-cache"),
             "/guest.css": ((ASSETS / "guest.css").read_bytes(), "text/css; charset=utf-8", "no-cache"),

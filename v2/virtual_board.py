@@ -52,7 +52,7 @@ class BoardView:
                               "category":category(obs,now,c["weather"]),
                               "observed_at":obs.epoch if obs else None,
                               "raw":obs.raw if obs else "",
-                              "wind":obs.wind if obs else None,"gust":obs.gust if obs else None,
+                              "direction":obs.direction if obs else None,"wind":obs.wind if obs else None,"gust":obs.gust if obs else None,
                               "thunder":bool(obs and obs.thunder),
                               "location":locations.get(code)}
         phase_seconds = c["weather"]["phase_seconds"]

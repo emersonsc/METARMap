@@ -146,7 +146,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tiles.arcgis.com; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -167,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
             self.response(200, (Path(__file__).parent / "examples/great-lakes-airports.txt").read_bytes(), "text/plain; charset=utf-8")
         elif self.path == "/basemap.json":
             self.response(200, Path(__file__).with_name("basemap.json").read_bytes(), "application/geo+json")
-        elif self.path in ("/portal_session.js", "/radar_overlay.js"):
+        elif self.path in ("/portal_session.js", "/radar_overlay.js", "/map_layers.js"):
             self.response(200, Path(__file__).with_name(self.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         elif self.path == "/api/session":
             self.response(200, {"token": self.server.token, "managed":bool(self.server.runtime_socket)})

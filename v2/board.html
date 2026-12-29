@@ -10,7 +10,7 @@ button,select{font:inherit;color:inherit;background:#20333e;border:1px solid #52
 .status{background:#203640;border:1px solid var(--line);border-radius:9px;padding:12px 14px;margin-bottom:15px;display:flex;gap:15px;flex-wrap:wrap;align-items:center;justify-content:space-between}.status.error{background:#442c2d;color:#ffc5c5}.status .success{color:var(--accent)}.dashboard{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}.panel-head{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}.panel-body{padding:14px 16px}.side{display:grid;gap:16px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}.stat{padding:12px;background:#182730;border:1px solid var(--line);border-radius:8px}.stat strong{font-size:23px;display:block}.legend{display:flex;flex-wrap:wrap;gap:11px;padding:12px 16px;border-top:1px solid var(--line)}.legend-item{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}.dot{width:11px;height:11px;border:1px solid #a5b6bd;border-radius:50%;display:inline-block;flex:none}.legend-item b{color:#edf4f7}.map{position:relative;background:#163345;min-height:400px;height:min(66vh,650px);touch-action:manipulation}.map canvas{position:absolute;inset:0;width:100%;height:100%}.map-controls{position:absolute;top:12px;left:12px;display:flex;gap:6px;z-index:1}.map-controls button{padding:6px 11px;background:#14232de8}.map-caption{padding:9px 14px;font-size:12px;color:var(--muted);background:#17242e}.wire{display:grid;grid-template-columns:repeat(auto-fill,minmax(65px,1fr));gap:7px;padding:14px}.wire button{padding:6px 2px;min-width:0;background:#15212a;display:grid;justify-items:center;gap:4px;line-height:1.15}.wire .dot{width:15px;height:15px}.wire small{font-size:10px}.wire button.selected{border:2px solid var(--accent);padding:5px 1px}.detail{display:grid;gap:10px}.detail select{width:100%}.detail dl{display:grid;grid-template-columns:1fr auto;gap:8px;margin:0;font-size:13px}.detail dt{color:var(--muted)}.detail dd{margin:0;text-align:right}.raw{background:#101820;border:1px solid #2d3f4a;border-radius:6px;padding:10px;overflow-wrap:anywhere;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace}.category{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:650}.screen{display:block;max-width:100%;height:auto;margin:auto;border:4px solid #0b1217;border-radius:5px;image-rendering:auto}.placeholder{padding:70px 22px;text-align:center;color:var(--muted);line-height:1.7}.screen-placeholder{color:var(--muted);font-size:13px}footer{color:var(--muted);margin-top:16px;font-size:12px} [hidden]{display:none!important}
 @media(max-width:900px){.dashboard{grid-template-columns:1fr}.side{grid-template-columns:repeat(2,minmax(0,1fr))}.map{height:55vh;min-height:350px}}@media(max-width:570px){main{padding:12px}.side{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.stat{padding:8px}.stat strong{font-size:18px}.map{min-height:340px}.panel-head{padding:12px}.wire{grid-template-columns:repeat(auto-fill,minmax(59px,1fr))}}
 
-.radar-controls{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line);font-size:13px}.radar-controls label{display:flex;align-items:center;gap:6px}.radar-controls small{flex-basis:100%;color:var(--muted)}#radarLayer{pointer-events:none}
+.radar-controls{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line);font-size:13px}.radar-controls label{display:flex;align-items:center;gap:6px}.radar-controls small{flex-basis:100%;color:var(--muted)}#radarLayer,#sectionalLayer{pointer-events:none}
 .health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;padding:12px 16px}.health-metric{background:#182730;border:1px solid var(--line);border-radius:7px;padding:9px;min-width:0}.health-metric strong{display:block;font-size:16px;overflow-wrap:anywhere}.diag-head{border-top:1px solid var(--line);padding-top:12px;margin:4px 0 10px}.diag-head small{display:block;margin-top:4px}#testStatus{margin-top:8px}#diagnostics select{margin-top:4px}
 </style>
 </head>
@@ -23,7 +23,7 @@ button,select{font:inherit;color:inherit;background:#20333e;border:1px solid #52
 <div class="stats"><div class="stat"><small>Airport stations</small><strong id="statAirports">—</strong></div><div class="stat"><small>Total LED positions</small><strong id="statLeds">—</strong></div><div class="stat"><small>Estimated LED output</small><strong id="statAmps">—</strong><small id="statBrightness"></small></div></div>
 <div class="dashboard">
 <section class="panel"><div class="panel-head"><h2>Virtual map</h2><div class="toolbar"><button id="geoTab" aria-pressed="true">Geographic</button><button id="wireTab" aria-pressed="false">LED chain</button></div><label class="row"><input type="checkbox" id="physical"> Preview configured brightness</label></div>
-<div id="geoView"><div class="map" id="map"><canvas id="base" aria-hidden="true"></canvas><canvas id="radarLayer" aria-hidden="true"></canvas><canvas id="markers" aria-label="Geographic map of stations. Select a station using the station selector."></canvas><div class="map-controls"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="fit">Fit</button></div></div><div id="radarControls" class="radar-controls" hidden><label><input id="radarShow" type="checkbox"> Show radar</label><label>Opacity <input id="radarOpacity" type="range" min="15" max="100" value="65" aria-label="Radar opacity"></label><label><input id="radarLoop" type="checkbox"> Animate radar</label><small id="radarStatus" role="status"></small></div><div id="mapCaption" class="map-caption">Coordinates from AWC. Basemap: Natural Earth.</div></div>
+<div id="geoView"><div class="map" id="map"><canvas id="base" aria-hidden="true"></canvas><canvas id="sectionalLayer" aria-hidden="true"></canvas><canvas id="radarLayer" aria-hidden="true"></canvas><canvas id="markers" aria-label="Geographic map of stations. Select a station using the station selector."></canvas><div class="map-controls"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="fit">Fit</button></div></div><div class="radar-controls"><label>Background <select id="mapBackground"><option value="basic">Basic map</option><option value="sectional">FAA sectional</option></select></label><label><input id="windBarbs" type="checkbox"> Wind barbs</label><small id="windBarbKey" hidden>Wind from · half barb 5 kt · full 10 kt · triangle 50 kt · ring calm · VRB variable</small><small id="sectionalStatus" role="status" hidden></small></div><div id="radarControls" class="radar-controls" hidden><label><input id="radarShow" type="checkbox"> Show radar</label><label>Opacity <input id="radarOpacity" type="range" min="15" max="100" value="65" aria-label="Radar opacity"></label><label><input id="radarLoop" type="checkbox"> Animate radar</label><small id="radarStatus" role="status"></small></div><div id="mapCaption" class="map-caption">Coordinates from AWC. Basemap: Natural Earth.</div></div>
 <div class="wire" id="wireView" hidden></div>
 <div id="legend" class="legend"></div>
 </section>
@@ -34,6 +34,7 @@ button,select{font:inherit;color:inherit;background:#20333e;border:1px solid #52
 <footer>Supplemental visualization only — not for navigation or flight planning. Colors and animations use METAR reports, not live lightning detection. Geographic basemap is not an aeronautical sectional.</footer>
 </main>
 <script src="/portal_session.js"></script>
+<script src="/map_layers.js"></script>
 <script src="/radar_overlay.js"></script>
 <script>
 "use strict";
@@ -49,6 +50,10 @@ const radarOverlay=new RadarOverlay({canvas:$("radarLayer"),controls:$("radarCon
  opacity:$("radarOpacity"),loop:$("radarLoop"),status:$("radarStatus"),projection:(w,h)=>bounds?projection(w,h):null,
  fetchFrame:async(generation,stamp)=>(await post("board/radar/frame",{generation,stamp})).image,
  visible:()=>!$("geoView").hidden&&!$("dashboard").hidden});
+const sectionalOverlay=new SectionalOverlay({canvas:$("sectionalLayer"),select:$("mapBackground"),status:$("sectionalStatus"),
+ projection:(w,h)=>bounds?projection(w,h):null,visible:()=>!$("geoView").hidden&&!$("dashboard").hidden});
+$("mapBackground").onchange=()=>{drawBase();animate()};
+$("windBarbs").onchange=()=>{$("windBarbKey").hidden=!$("windBarbs").checked;forceFrame=true;animate()};
 function setStatus(message,error=false,extra=""){
  const root=$("status");root.className="status"+(error?" error":"");root.replaceChildren();
  const text=document.createElement("span");text.textContent=message;root.append(text);
@@ -121,7 +126,7 @@ function updateDetail(){
  const title=document.createElement("div");title.className="category";const dot=document.createElement("span");dot.className="dot";dot.style.background=rgb(state.colors[station.category]);title.append(dot,document.createTextNode(code+" · "+labels[station.category]));box.append(title);
  const name=document.createElement("small");name.textContent=station.name;box.append(name);
  const details=document.createElement("dl");details.style.marginTop="12px";
- const rows=[["LED position",selected],["Observation",dateText(station.observed_at)],["Age",station.observed_at?Math.max(0,Math.floor((state.now-station.observed_at)/60))+" min":"—"],["Wind",station.wind==null?"—":station.wind+" kt"],["Gust",station.gust==null?"—":station.gust+" kt"],["Reported thunder",station.thunder?"Yes":"No"],["Location",station.location?station.location.map(x=>x.toFixed(3)).join(", "):"Unavailable"]];
+ const rows=[["LED position",selected],["Observation",dateText(station.observed_at)],["Age",station.observed_at?Math.max(0,Math.floor((state.now-station.observed_at)/60))+" min":"—"],["Wind",station.wind==null?"—":station.wind+" kt"+(station.direction&&station.direction!=="—"?" · "+station.direction+(station.direction==="VRB"?"":"°"):"")],["Gust",station.gust==null?"—":station.gust+" kt"],["Reported thunder",station.thunder?"Yes":"No"],["Location",station.location?station.location.map(x=>x.toFixed(3)).join(", "):"Unavailable"]];
  for(const [label,value] of rows){const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value;details.append(dt,dd)}box.append(details);
  if(station.raw){$("rawReport").hidden=false;$("rawReport").textContent=station.raw}
 }
@@ -202,7 +207,8 @@ function drawBase(){
   if(x>=-15&&x<=w+15&&y>=-15&&y<=h+15)points.push({pos,code,x,y});
  }
  const missing=Object.values(state.stations).filter(s=>!s.location).length;
- $("mapCaption").textContent=(basemapFailed?"Basemap unavailable · Coordinate grid only. ":"Coordinates: AWC · Basemap: Natural Earth. ")+(missing?missing+" station(s) without coordinates; see LED chain.":"All station coordinates available.")+" Not a sectional chart.";
+ $("mapCaption").textContent=(basemapFailed?"Basemap unavailable · Coordinate grid only. ":"Coordinates: AWC · Basemap: Natural Earth. ")+(missing?missing+" station(s) without coordinates; see LED chain.":"All station coordinates available.")+($("mapBackground").value==="sectional"?" FAA chart tiles may not cover this entire view.":" Not a sectional chart.");
+ sectionalOverlay.draw();
  radarOverlay.draw();
  forceFrame=true;
 }
@@ -216,6 +222,7 @@ function drawFrame(frameIndex){
  }
  if(!$("geoView").hidden&&base.clientWidth){
   const w=base.clientWidth,h=base.clientHeight;ctx.clearRect(0,0,w,h);
+  if($("windBarbs").checked)for(const point of points)drawWindBarb(ctx,point.x,point.y,state.stations[point.code]);
   for(const point of points){
    const color=colors[Number(point.pos)-1],isSelected=point.pos===selected;
    ctx.beginPath();ctx.arc(point.x,point.y,isSelected?7:4.5,0,Math.PI*2);
