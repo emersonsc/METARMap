@@ -28,9 +28,12 @@ DISPLAYS = {
 }
 
 
-DISPLAY_MODES = ("decoded", "raw", "both", "summary", "alerts", "status", "rotate")
-TFT_MODES = ("decoded", "raw", "summary", "alerts", "status")
+DISPLAY_MODES = ("decoded", "raw", "both", "summary", "alerts", "status", "rotate", "radar")
+TFT_MODES = ("decoded", "raw", "summary", "alerts", "status", "radar")
 GUEST_DEFAULTS = {"enabled": False, "title": "METARMap", "access": "local", "port": 8081}
+
+RADAR_DEFAULTS = {"enabled": False, "animate": True, "history_minutes": 30,
+                  "region": "auto", "bounds": [-92.2, 40.8, -80.4, 48.1]}
 
 DISPLAY_DEFAULTS = {
     "spi_hz": 8000000, "tft_bgr": True, "tft_invert": False,
@@ -59,6 +62,7 @@ def defaults():
                     "spi_cs": 0, "dc": 25, "reset": 24, "mode": "decoded", "airports": [],
                     **deepcopy(DISPLAY_DEFAULTS)},
         "colors": deepcopy(PALETTE),
+        "radar": deepcopy(RADAR_DEFAULTS),
         "guest": deepcopy(GUEST_DEFAULTS),
         "station_metadata": {},
     }
@@ -201,6 +205,31 @@ def validate(raw):
         integer(d["interval"], 5, 120, "Display rotation interval")
         choice(d["mode"], DISPLAY_MODES if d["type"] in ("st7796", "none")
                else ("decoded", "raw", "both"), "display mode")
+        radar = c.setdefault("radar", {})
+        if not isinstance(radar, dict):
+            raise ValueError("Radar settings must be an object")
+        for key, value in RADAR_DEFAULTS.items():
+            radar.setdefault(key, deepcopy(value))
+        boolean(radar["enabled"], "Radar enabled")
+        boolean(radar["animate"], "Radar animation")
+        integer(radar["history_minutes"], 30, 60, "Radar history (minutes)")
+        choice(radar["history_minutes"], (30, 60), "Radar history (minutes)")
+        choice(radar["region"], ("auto", "custom"), "Radar region")
+        bounds = radar["bounds"]
+        if not isinstance(bounds, list) or len(bounds) != 4:
+            raise ValueError("Radar bounds must be west, south, east, north")
+        west, south, east, north = bounds
+        number(west, -180, 180, "Radar west longitude")
+        number(east, -180, 180, "Radar east longitude")
+        number(south, -80, 80, "Radar south latitude")
+        number(north, -80, 80, "Radar north latitude")
+        if not (west < east and south < north) or east-west > 100 or north-south > 45:
+            raise ValueError("Radar bounds must be increasing and regional (no antimeridian crossing)")
+        if radar["enabled"] and (d["type"] != "st7796" or d["rotation"] not in (90,270)):
+            raise ValueError("Radar currently requires an ST7796 in landscape orientation")
+        if d["mode"] == "radar" and not radar["enabled"]:
+            raise ValueError("Enable radar before selecting the radar page")
+        c["radar"] = {key:radar[key] for key in RADAR_DEFAULTS}
         integer(d["spi_hz"], 1000000, 32000000, "TFT SPI clock")
         integer(d["backlight_pwm_hz"], 100, 1000, "Backlight PWM frequency")
         for key in ("tft_bgr", "tft_invert", "backlight_control", "backlight_active_high", "screen_schedule"):

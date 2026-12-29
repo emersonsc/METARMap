@@ -50,6 +50,9 @@ def sample_page(config, mode="decoded", code="KGDW", now=None):
     # The demo uses synthetic stations, not actual assignments or weather.
     c = {**config, "airports": {str(i):code for i,code in enumerate(SAMPLE_CODES,1)}}
     size=(480,320) if c["display"]["rotation"] in (90,270) else (320,480)
+    if mode == "radar":
+        from radar import synthetic_preview
+        return synthetic_preview(size)
     return tft_page(size,c,code,sample_snapshot(now),now,mode)
 
 

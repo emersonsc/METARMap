@@ -87,7 +87,10 @@ class VirtualBoard:
             size = size[::-1]
         if d["type"]=="st7796":
             from tft_pages import tft_page
-            mode,code,page = tft_selection(d["mode"],codes,tick)
+            mode,code,page = tft_selection(d["mode"],codes,tick,c.get("radar",{}).get("enabled",False))
+            if mode == "radar":
+                from radar import page as radar_page
+                return radar_page(None,None,"Physical TFT radar only")
             return tft_page(size,c,code,reports,now,mode,page)
         code = codes[tick%len(codes)]
         cycle = tick//len(codes)

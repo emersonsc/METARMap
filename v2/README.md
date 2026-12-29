@@ -2,7 +2,7 @@
 
 A modernization of [Sarah Rueker's original METARMap](https://github.com/prueker/METARMap), preserving the upstream MIT license and history. The original scripts remain at the repository root while the new application is developed in this directory. The ejmmje fork was a reference, not the implementation base.
 
-**Status:** development milestone, not a production installation. Raspberry Pi 3B is the primary target. Real LEDs and displays have not been tested. This map is a supplemental visualization, not a flight briefing or a substitute for official aviation weather.
+**Status:** development milestone, not a production installation. Raspberry Pi 3B is the primary target. WS2811 LEDs, a 3.5-inch ST7796, and PIR motion sensing have passed a Raspberry Pi 4 bench integration test; other hardware combinations still require validation. This map is a supplemental visualization, not a flight briefing or a substitute for official aviation weather.
 
 ## What's included
 
@@ -10,7 +10,7 @@ A modernization of [Sarah Rueker's original METARMap](https://github.com/prueker
 - Independent weather, LED and external display processing; partial, stale and expired observations are distinguished from actual weather. No copying of weather from nearby stations.
 - Explicit one-based airport mappings, optional unused slots and legend placement at beginning, end, custom positions or none. Old airports lists can be imported.
 - Local browser setup with server-side configuration validation, atomic saves, RGB color order, configurable brightness, customizable LED colors, wind/thunder indicators and estimated per-frame current limiting.
-- Selectable SSD1306, SSD1309 and SSD1351 OLED drivers via luma.oled; experimental ST7796 SPI TFT driver with five high-resolution layouts, optional managed backlight and digital presence sensing. Screen failures are isolated from the LEDs. Raw/decoded display pages and airport subset selection.
+- Selectable SSD1306, SSD1309 and SSD1351 OLED drivers via luma.oled; experimental ST7796 SPI TFT driver with five METAR layouts plus optional regional radar, optional managed backlight and digital presence sensing. Screen failures are isolated from the LEDs. Raw/decoded display pages and airport subset selection.
 - Required setup weather preflight, including station/airport metadata checks and explicit acknowledgment of missing/stale/partial observations.
 - Local virtual board: geographic coordinates, bundled lightweight geographic basemap, LED-chain view, live external display preview and shared weather/current-limiting renderer.
 - Optional read-only guest map, sharing the active weather store without exposing the setup portal.
@@ -94,9 +94,41 @@ The bundled basemap is derived from Natural Earth's public-domain 1:110m land, i
 
 ## 3.5-inch ST7796 TFT
 
-Select the ST7796 in the Display setup step. It defaults to landscape when newly selected in the wizard; landscape (480×320) and portrait (320×480) are supported. Choose decoded weather, raw METAR, both, regional summary, alerts, status, or rotate through all five layouts. The summary counts unique mapped stations; alerts include fresh partial observations. The status page reports the newest actual observation, not the time the API was polled. The optional airport subset applies to station pages, not regional totals.
+Select the ST7796 in the Display setup step. It defaults to landscape when newly selected in the wizard; landscape (480×320) and portrait (320×480) are supported. Choose decoded weather, raw METAR, both, regional summary, alerts, status, or rotate through the weather layouts (and radar if enabled). The summary counts unique mapped stations; alerts include fresh partial observations. The status page reports the newest actual observation, not the time the API was polled. The optional airport subset applies to station pages, not regional totals.
 
-**Experimental hardware support:** the driver uses documented ST7796S commands and reset defaults. This exact module has not been bench tested. Some panels require different initialization, inversion, color order or a lower SPI clock; the default clock is 16 MHz. Verify the actual board and its datasheet. See the [ST7796 SPI module reference](https://www.waveshare.com/wiki/3.5inch_LCD_Module) for controller context; that module may differ from yours.
+**Experimental hardware support:** the driver uses documented ST7796S commands and reset defaults. One 3.5-inch module has passed bench testing on a Pi 4; other variants may differ. Some panels require different initialization, inversion, color order or a lower SPI clock; the default clock is 8 MHz. Verify the actual board and its datasheet. See the [ST7796 SPI module reference](https://www.waveshare.com/wiki/3.5inch_LCD_Module) for controller context; that module may differ from yours.
+
+### Optional regional radar (landscape ST7796)
+
+Radar is disabled by default. Turn it on in the Display setup step, choose
+**Cycle weather layouts (and radar if enabled)** or **Radar only**, and select
+static or animated imagery. Automatic bounds use verified mapped airport
+coordinates saved by the weather preflight; custom west/south/east/north
+bounds are available for regional maps that need a different view.
+The current provider is [MSC GeoMet / ECCC North American radar](https://eccc-msc.github.io/open-data/en/msc-data/obs_radar/readme_radar_geomet/).
+Other providers are not exposed until validated. Coverage outside the
+North American mosaic is not guaranteed; antimeridian-spanning bounds are
+not supported. The 30- and 60-minute history settings retrieve actual
+advertised timestamps at six-minute intervals, with separate rain-rate and
+coverage-mask requests for each frame. The screen shows the observation
+time and the age of the latest cached frame; radar data older than twenty
+minutes is marked stale. Rate uses the provider's rain-scale mm/h
+representation, not a diagnosis of precipitation type.
+
+Radar downloads are background-only, retain successful cached frames on
+transient failures, and continue during screen inactivity. They do not
+modify METAR weather, LED animations or GPIO ownership. If radar cannot
+initialize, its page displays an unavailable status and other weather pages
+remain usable. The setup wizard's optional radar preview is synthetic and
+clearly labeled. The virtual board does not replay live radar yet; it shows
+an explicit physical-TFT radar notice instead. Provider intensity legend,
+NOAA alternative provider and virtual-board live radar are future work.
+
+The standalone live radar image and six-frame animation were successfully
+bench-tested on the Great Lakes Pi 4 deployment. The new integrated
+scheduler and wizard have automated tests but require an on-device
+regression test.
+
 
 ### Preview on a desktop (no Pi required)
 

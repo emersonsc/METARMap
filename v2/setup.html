@@ -56,7 +56,7 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 <div class="fields" id="displayControls">
 <label>Rotation<select id="rotation"><option>0</option><option>90</option><option>180</option><option>270</option></select></label>
 <label>Seconds per screen<input id="interval" type="number" min="5" max="120"></label>
-<label>Content<select id="mode"><option value="decoded">Decoded weather</option><option value="raw">Raw METAR</option><option value="both">Alternate raw and decoded</option><option class="tft-mode" value="summary">Regional summary</option><option class="tft-mode" value="alerts">Active weather alerts</option><option class="tft-mode" value="status">Map status</option><option class="tft-mode" value="rotate">Cycle all five layouts</option></select></label>
+<label>Content<select id="mode"><option value="decoded">Decoded weather</option><option value="raw">Raw METAR</option><option value="both">Alternate raw and decoded</option><option class="tft-mode" value="summary">Regional summary</option><option class="tft-mode" value="alerts">Active weather alerts</option><option class="tft-mode" value="status">Map status</option><option class="tft-mode" value="rotate">Cycle weather layouts (and radar if enabled)</option><option id="radarMode" class="tft-mode" value="radar">Radar only</option></select></label>
 <label id="i2cRow">I2C address<select id="address"><option>0x3c</option><option>0x3d</option></select></label>
 <label class="spiRow">SPI chip select<select id="cs"><option>0</option><option>1</option></select></label>
 <label class="spiRow">D/C (BCM GPIO)<input id="dc" type="number" min="4" max="27"></label>
@@ -90,10 +90,27 @@ a{color:var(--accent)}.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:
 </div>
 <small>Digital active-high, 3.3 V-compatible sensor output only. PIR stabilization takes 60 seconds at startup. Presence restores the active screen; airport LEDs remain independent. Start with 500 Hz PWM and 20% dim brightness; lower duty cycles may flicker.</small>
 </div>
+<h3>Regional radar</h3>
+<label><input id="radarEnabled" type="checkbox"> Enable radar on landscape TFT</label>
+<small>MSC GeoMet / ECCC North American precipitation imagery. Select Cycle weather layouts or Radar only to display it. Network failures never interrupt METAR updates.</small>
+<div id="radarFields" hidden>
+<div class="fields">
+<label>Radar extent<select id="radarRegion"><option value="auto">Automatically fit verified airports</option><option value="custom">Custom geographic bounds</option></select></label>
+<label>Radar history<select id="radarHistory"><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
+</div>
+<label><input id="radarAnimate" type="checkbox"> Animate historical radar frames</label>
+<div class="fields" id="radarBounds" hidden>
+<label>West longitude<input id="radarWest" type="number" min="-180" max="180" step="0.1"></label>
+<label>South latitude<input id="radarSouth" type="number" min="-80" max="80" step="0.1"></label>
+<label>East longitude<input id="radarEast" type="number" min="-180" max="180" step="0.1"></label>
+<label>North latitude<input id="radarNorth" type="number" min="-80" max="80" step="0.1"></label>
+</div>
+<small>Radar updates every six minutes; no-data and stale indications are retained. Rain-scale intensity does not classify precipitation type. Supplemental visualization only.</small>
+</div>
 <h3>Hardware-free screen preview</h3>
 <p>Render a sample using the selected orientation, palette and layout. All sample weather is fictional.</p>
 <div class="fields">
-<label>Preview layout<select id="previewPage"><option value="decoded">Decoded weather</option><option value="raw">Raw METAR</option><option value="summary">Regional summary</option><option value="alerts">Active alerts</option><option value="status">Map status</option></select></label>
+<label>Preview layout<select id="previewPage"><option value="decoded">Decoded weather</option><option value="raw">Raw METAR</option><option value="summary">Regional summary</option><option value="alerts">Active alerts</option><option value="status">Map status</option><option value="radar">Regional radar (synthetic)</option></select></label>
 <label>Sample station<select id="previewStation"><option>KGDW</option><option>KHTL</option><option>KCAD</option><option>CXHA</option><option>KAPN</option><option>KCIU</option><option>KBTL</option><option>CYZE</option></select></label>
 </div>
 <button id="renderPreview" type="button">Render sample</button>
@@ -198,6 +215,8 @@ function collect(){
   c.guest={enabled:checked("guestEnabled"),title:val("guestTitle").trim(),port:num("guestPort"),access:val("guestAccess")};
   Object.assign(c.display,{type:val("displayType"),rotation:num("rotation"),interval:num("interval"),mode:val("mode"),i2c_address:val("address"),spi_cs:num("cs"),dc:num("dc"),reset:num("reset"),airports:val("displayAirports").toUpperCase().split(/[,\s]+/).filter(Boolean)});
   const tft=c.display.type==="st7796", bl=tft&&checked("backlightControl");
+  c.radar={enabled:tft&&[90,270].includes(c.display.rotation)&&checked("radarEnabled"),animate:checked("radarAnimate"),history_minutes:num("radarHistory"),region:val("radarRegion"),bounds:["radarWest","radarSouth","radarEast","radarNorth"].map(num)};
+
   Object.assign(c.display,{spi_hz:num("spiHz"),tft_bgr:checked("tftBgr"),tft_invert:checked("tftInvert"),backlight_control:bl,backlight_gpio:num("backlightGpio"),backlight_pwm_hz:num("backlightPwmHz"),backlight_active_high:val("backlightPolarity")==="high",screen_schedule:checked("screenSchedule"),screen_day:num("screenDay")/100,screen_night:num("screenNight")/100,screen_dim:num("screenDim")/100,sensor:bl?val("sensor"):"none",sensor_gpio:num("sensorGpio"),dim_after:num("dimAfter"),blank_after:num("blankAfter")});
   Object.assign(c.brightness,{day:num("day")/100,night:num("night")/100,day_start:val("dayStart"),night_start:val("nightStart"),timezone:val("timezone")});
   Object.assign(c.weather,{refresh_seconds:num("refresh"),stale_minutes:num("stale"),expire_minutes:num("expire"),wind_knots:num("wind"),high_wind_knots:num("highwind"),wind_effect:val("effect"),phase_seconds:num("phaseSeconds"),wind_animation:checked("windEnabled"),thunder_animation:checked("thunderEnabled"),gust_always:checked("gustAlways")});
@@ -251,6 +270,13 @@ function displayProfile(){
  if(!tft&&$("mode").selectedOptions[0]?.classList.contains("tft-mode"))set("mode","decoded");
  document.querySelectorAll(".tft-mode").forEach(e=>{e.hidden=!tft;e.disabled=!tft});
  $("tftControls").hidden=!tft;
+ const radarCompatible=tft&&[90,270].includes(num("rotation"));
+ $("radarEnabled").disabled=!radarCompatible;
+ const radar=radarCompatible&&checked("radarEnabled");
+ $("radarFields").hidden=!radar;
+ $("radarBounds").hidden=val("radarRegion")!=="custom";
+ $("radarMode").disabled=!radar;$("radarMode").hidden=!radar;
+ if(!radar&&val("mode")==="radar")set("mode",tft?"rotate":"decoded");
  $("backlightFields").hidden=!checked("backlightControl");
  $("sensorFields").hidden=val("sensor")==="none";
  $("displayInfo").textContent=!p.bus?"No external display.":p.size.join(" × ")+" · "+p.bus.toUpperCase()+(p.experimental?" · Experimental driver; exact panel and backlight require hardware validation.":!p.supported?" · Driver pending; LED map will operate without this screen.":" · Driver integration included; physical testing still required.");
@@ -355,7 +381,10 @@ async function validate(save=false,apply=false){
 }
 function loadForm(){
  set("guestTitle",config.guest.title);set("guestPort",config.guest.port);set("guestAccess",config.guest.access);check("guestEnabled",config.guest.enabled);$("guestFields").hidden=!config.guest.enabled;
- const h=config.hardware,d=config.display,w=config.weather,b=config.brightness;
+ const h=config.hardware,d=config.display,w=config.weather,b=config.brightness,r=config.radar;
+ check("radarEnabled",r.enabled);check("radarAnimate",r.animate);
+ set("radarRegion",r.region);set("radarHistory",r.history_minutes);
+ ["radarWest","radarSouth","radarEast","radarNorth"].forEach((id,i)=>set(id,r.bounds[i]));
  for(const [id,v] of Object.entries({count:h.led_count,gpio:h.gpio,order:h.order,frequency:h.frequency_hz,legendLocation:config.legend.location,displayType:d.type,rotation:d.rotation,interval:d.interval,mode:d.mode,address:d.i2c_address,cs:d.spi_cs,dc:d.dc,reset:d.reset,displayAirports:d.airports.join(", "),spiHz:d.spi_hz,backlightGpio:d.backlight_gpio,backlightPwmHz:d.backlight_pwm_hz,backlightPolarity:d.backlight_active_high?"high":"low",screenDay:d.screen_day*100,screenNight:d.screen_night*100,screenDim:d.screen_dim*100,sensor:d.sensor,sensorGpio:d.sensor_gpio,dimAfter:d.dim_after,blankAfter:d.blank_after,day:b.day*100,night:b.night*100,dayStart:b.day_start,nightStart:b.night_start,timezone:b.timezone,budget:h.led_budget_amps,maxma:h.max_pixel_ma,idlema:h.idle_pixel_ma,refresh:w.refresh_seconds,stale:w.stale_minutes,expire:w.expire_minutes,wind:w.wind_knots,highwind:w.high_wind_knots,effect:w.wind_effect,phaseSeconds:w.phase_seconds}))set(id,v);
  for(const [id,v] of Object.entries({windEnabled:w.wind_animation,thunderEnabled:w.thunder_animation,gustAlways:w.gust_always,tftBgr:d.tft_bgr,tftInvert:d.tft_invert,backlightControl:d.backlight_control,screenSchedule:d.screen_schedule}))check(id,v);
  drawColors();
@@ -371,7 +400,7 @@ async function init(){
 $("next").onclick=()=>step===steps.length-1?validate(true,true):show(step+1);
 $("back").onclick=()=>show(Math.max(0,step-1));$("validateButton").onclick=()=>validate(false);$("saveOnly").onclick=()=>validate(true,false);$("checkWeather").onclick=runCheck;$("editAirports").onclick=()=>show(3);$("ackWeather").onchange=updateButtons;$("checkFilter").onchange=renderCheck;document.addEventListener("input",()=>{if(config)updateButtons()});
 $("guestEnabled").onchange=()=>{$("guestFields").hidden=!checked("guestEnabled");updateButtons()};
-$("legendLocation").onchange=drawLegend;$("count").onchange=drawLegend;$("displayType").onchange=()=>{if(val("displayType")==="st7796"){set("rotation",90);set("mode","rotate")}displayProfile()};$("backlightControl").onchange=displayProfile;$("sensor").onchange=displayProfile;$("rotation").onchange=()=>{$("screenPreview").hidden=true};$("previewPage").onchange=$("previewStation").onchange=()=>{$("screenPreview").hidden=true};$("renderPreview").onclick=renderPreview;$("assignments").oninput=preview;
+$("legendLocation").onchange=drawLegend;$("count").onchange=drawLegend;$("displayType").onchange=()=>{if(val("displayType")==="st7796"){set("rotation",90);set("mode","rotate")}displayProfile()};$("backlightControl").onchange=displayProfile;$("sensor").onchange=displayProfile;$("rotation").onchange=displayProfile;$("radarEnabled").onchange=displayProfile;$("radarRegion").onchange=displayProfile;$("previewPage").onchange=$("previewStation").onchange=()=>{$("screenPreview").hidden=true};$("renderPreview").onclick=renderPreview;$("assignments").oninput=preview;
 ["day","night","budget","maxma","idlema"].forEach(id=>$(id).oninput=preview);
 $("airportFile").onchange=async()=>{const f=$("airportFile").files[0];if(f){if(f.size>200000){status("Airport file is too large",true);return}set("importText",await f.text())}};
 $("importButton").onclick=async()=>{try{if(val("assignments").trim()&&!confirm("Replace existing airport assignments?"))return;const original=val("assignments");set("assignments","");let c;try{c=collect()}finally{set("assignments",original)}const result=await post("import",{config:c,lines:val("importText"),reverse:checked("reverseImport")});writeMapping(result.airports);set("displayAirports","");preview();status("Imported "+Object.keys(result.airports).length+" airport assignments.")}catch(e){status(e.message,true)}};

@@ -1,6 +1,7 @@
 """Optional screen output. Hardware and Pillow imports are deliberately lazy."""
 import logging
 import time
+import threading
 from datetime import datetime, timezone
 from config import DISPLAYS
 from display_power import DigitalPresence, level_at
@@ -126,10 +127,12 @@ def run_display(config, store, stop):
                 LOG.exception("Display shutdown failed")
 
 
-def tft_selection(mode, codes, tick):
+def tft_selection(mode, codes, tick, radar_enabled=False):
     """Return the page type, airport and pagination counter for a display tick."""
     modes = ("decoded", "summary", "alerts", "raw", "status") if mode == "rotate" else (
         ("decoded", "raw") if mode == "both" else (mode,))
+    if mode == "rotate" and radar_enabled:
+        modes += ("radar",)
     cycle, part = divmod(tick, len(modes))
     selected = modes[part]
     page = cycle if selected in ("summary", "alerts", "status") else cycle // len(codes)
@@ -148,7 +151,21 @@ def run_tft(config, store, stop, dev):
     tick = 0
     next_render = 0.0
     last_level = None
+    radar_enabled = config.get("radar", {}).get("enabled", False) and d["mode"] in ("rotate","radar")
+    radar_cache, radar_thread, radar_error = None, None, ""
+    radar_stop = threading.Event()
+    active_mode, radar_start, radar_next = None, 0.0, 0.0
     try:
+        if radar_enabled:
+            try:
+                from radar import make_cache
+                radar_cache = make_cache(config)
+                radar_thread = threading.Thread(target=radar_cache.run, args=(radar_stop,),
+                                                daemon=True, name="radar")
+                radar_thread.start()
+            except Exception as exc:
+                radar_error = str(exc)
+                LOG.warning("Radar unavailable; other pages continue: %s", exc)
         if d["sensor"] != "none":
             try:
                 sensor = DigitalPresence(d["sensor_gpio"])
@@ -176,16 +193,30 @@ def run_tft(config, store, stop, dev):
                     finally:
                         sensor, last_seen = None, None
             level = level_at(config, now, mono, last_seen)
-            if level > 0 and (mono >= next_render or last_level == 0):
-                mode, code, page = tft_selection(d["mode"], codes, tick)
-                dev.display(tft_page(dev.size, config, code, store.snapshot(), now, mode, page))
-                tick += 1
-                next_render = mono+d["interval"]
+            if level > 0:
+                if mono >= next_render or last_level == 0:
+                    active_mode, code, page = tft_selection(d["mode"], codes, tick, radar_enabled)
+                    tick += 1
+                    next_render = mono+d["interval"]
+                    if active_mode == "radar":
+                        radar_start, radar_next = mono, mono
+                        # Enough time for the full animation, including the latest-frame hold.
+                        if config["radar"]["animate"]:
+                            next_render = max(next_render, mono+config["radar"]["history_minutes"]//6+2)
+                    else:
+                        dev.display(tft_page(dev.size, config, code, store.snapshot(), now, active_mode, page))
+                if active_mode == "radar" and mono >= radar_next:
+                    from radar import render
+                    dev.display(render(radar_cache, mono-radar_start, error=radar_error))
+                    radar_next = mono+1
             if level != last_level:
                 dev.set_brightness(level)
                 LOG.info("Screen brightness %.0f%%", level * 100)
                 last_level = level
             stop.wait(.2)
     finally:
+        radar_stop.set()
+        if radar_thread is not None:
+            radar_thread.join(timeout=1)
         if sensor is not None:
             sensor.close()
