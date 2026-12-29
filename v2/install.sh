@@ -79,6 +79,12 @@ if ! grep -qx '# METARMap PWM audio setting' "$boot"; then
   printf '\n[all]\n# METARMap PWM audio setting\ndtparam=audio=off\n' >>"$boot"
 fi
 after=$(sha256sum "$boot" | cut -d' ' -f1)
+# Remember a required-but-deferred reboot across repeated installer runs.
+boot_id=$(cat /proc/sys/kernel/random/boot_id)
+reboot_marker="$root/reboot-required"
+if [[ "$before" != "$after" ]]; then
+  printf '%s\n' "$boot_id" >"$reboot_marker"
+fi
 
 # Activate a fully installed new release. Previous releases remain available.
 # Stop only our own units; do not kill arbitrary processes.
@@ -92,12 +98,42 @@ install -m 0644 "$source_dir/systemd/metarmap.service" /etc/systemd/system/metar
 install -m 0644 "$source_dir/systemd/metarmap-portal.service" /etc/systemd/system/metarmap-portal.service
 systemctl daemon-reload
 systemctl enable metarmap.service metarmap-portal.service
-if [[ "$before" == "$after" && -e /dev/spidev0.0 && -e /dev/i2c-1 ]]; then
-  systemctl start metarmap.service metarmap-portal.service
-  echo 'METARMap services started.'
+# Finish startup or explicitly offer the required reboot.
+reboot_required=0
+if [[ "$before" != "$after" ]]; then
+  echo 'Boot configuration changed; a reboot is required before starting the map.'
+  reboot_required=1
+fi
+if [[ ! -e /dev/spidev0.0 || ! -e /dev/i2c-1 ]]; then
+  echo 'The SPI/I2C device nodes are not both present; a reboot is required.'
+  printf '%s\n' "$boot_id" >"$reboot_marker"
+  reboot_required=1
+fi
+if [[ -f "$reboot_marker" ]]; then
+  if [[ "$(cat "$reboot_marker")" == "$boot_id" ]]; then
+    if [[ "$reboot_required" == 0 ]]; then
+      echo 'A previous installation still requires a reboot.'
+      reboot_required=1
+    fi
+  else
+    rm -f -- "$reboot_marker"
+  fi
+fi
+if [[ "$reboot_required" == 0 ]]; then
+  if ! systemctl start metarmap.service metarmap-portal.service; then
+    echo 'Installation finished, but service startup failed. See the logs below.' >&2
+    echo 'sudo journalctl -u metarmap -u metarmap-portal -n 80 --no-pager' >&2
+    exit 1
+  fi
+  for unit in metarmap.service metarmap-portal.service; do
+    if ! systemctl is-active --quiet "$unit"; then
+      echo "$unit did not remain active. Check: sudo journalctl -u $unit -n 80 --no-pager" >&2
+      exit 1
+    fi
+  done
+  echo 'Both METARMap services are active and enabled for automatic startup.'
 else
-  echo 'Boot interface configuration changed (or devices are not yet present).'
-  echo 'Services are enabled; run sudo reboot once before using the map.'
+  echo 'Both services are enabled but intentionally not started until after reboot.'
 fi
 
 host=$(hostname)
@@ -111,3 +147,15 @@ echo '  Live dashboard: http://127.0.0.1:8080/board'
 echo '  Guest map (if enabled): http://127.0.0.1:8081/'
 echo 'Never expose setup port 8080 to the Internet.'
 echo 'System logs: sudo journalctl -u metarmap -u metarmap-portal -n 80 --no-pager'
+echo 'Verify startup: sudo systemctl status metarmap metarmap-portal --no-pager'
+
+if [[ "$reboot_required" == 1 ]]; then
+  echo
+  echo 'REBOOT REQUIRED: The web setup portal will not be available until you reboot.'
+  if read -r -p 'Reboot the Raspberry Pi now? [y/N] ' reboot_answer && [[ "$reboot_answer" =~ ^[Yy]$ ]]; then
+    echo 'Rebooting now. Reconnect SSH after the Pi comes back online.'
+    systemctl reboot
+  else
+    echo 'Reboot deferred. Run sudo reboot when ready; both services will start at boot.'
+  fi
+fi

@@ -42,12 +42,27 @@ sudo bash install.sh
 
 The installer asks before enabling SPI/I2C and disabling onboard PWM audio
 (which conflicts with the WS281x driver). It backs up the boot configuration
-and will request one reboot if the interfaces were changed. It does not
-reboot without your action. Older releases remain under
+and explicitly prompts for one reboot if the boot configuration changed or
+SPI/I2C devices are not yet available. Answer **y** to reboot immediately, or
+run `sudo reboot` later; both services are enabled but intentionally stopped
+until that reboot. If no reboot is required, the installer starts both
+services and checks that they are active. It never reboots without your
+confirmation. Older releases remain under
 `/opt/metarmap/releases/`; rerunning the installer updates the services and
 preserves the saved settings. The service begins running automatically at
 every boot, and systemd restarts it after an unexpected exit. To update,
 pull the development branch again and rerun the same installer.
+
+After a reboot, verify automatic startup with:
+
+```sh
+sudo systemctl status metarmap metarmap-portal --no-pager
+```
+
+Both units should report `enabled` and `active (running)`. The physical
+service will wait for initial setup if no saved configuration exists.
+If either unit is not running, inspect the current boot logs before
+manually starting it: `sudo journalctl -b -u metarmap -u metarmap-portal --no-pager`.
 
 ### First-run setup and remote administration
 
